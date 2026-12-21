@@ -1,0 +1,777 @@
+import type { Language } from "../lib/types";
+
+export interface TranslationSchema {
+  nav: {
+    organize: string;
+    rename: string;
+    vaults: string;
+    settings: string;
+  };
+  common: {
+    apply: string;
+    undo: string;
+    cancel: string;
+    close: string;
+    copy: string;
+    copied: string;
+    browseFolder: string;
+    browseFiles: string;
+    selectAll: string;
+    clearSelection: string;
+    selectedOfTotal: (selected: number, total: number) => string;
+    clear: string;
+    refresh: string;
+    loading: string;
+    before: string;
+    after: string;
+    status: string;
+    filesCount: (count: number) => string;
+  };
+  organize: {
+    title: string;
+    subtitle: string;
+    sourceLabel: string;
+    selectFiles: string;
+    selectFolder: string;
+    noFolderSelected: string;
+    dropHint: string;
+    selectedFilesSummary: (count: number, folderName?: string) => string;
+    modeLabel: string;
+    modeByType: string;
+    modeByDate: string;
+    includeSubfolders: string;
+    conflictLabel: string;
+    conflictRename: string;
+    conflictSkip: string;
+    previewHeading: string;
+    filterAll: string;
+    categoryLabels: Record<string, string>;
+    emptyPreview: string;
+    alreadyClean: string;
+    plannedMoves: (count: number) => string;
+    conflictsFound: (count: number) => string;
+    skippedProtected: (count: number) => string;
+    colFile: string;
+    colDestination: string;
+    colNote: string;
+    noteReady: string;
+    noteAutoRenamed: string;
+    noteSkippedConflict: string;
+    applyButton: string;
+    applyButtonCount: (count: number) => string;
+    undoButton: string;
+    appliedSuccess: (count: number) => string;
+    undoSuccess: (count: number) => string;
+  };
+  rename: {
+    title: string;
+    subtitle: string;
+    pickFolder: string;
+    pickFiles: string;
+    dropHint: string;
+    noFilesSelected: string;
+    preserveExtension: string;
+    autoResolveConflicts: string;
+    rulesHeading: string;
+    resetRules: string;
+    tabNewName: string;
+    tabFindReplace: string;
+    tabAddClean: string;
+    newBaseNameLabel: string;
+    newBaseNamePlaceholder: string;
+    newNameAutoNumberHint: string;
+    findReplaceTitle: string;
+    findLabel: string;
+    replaceLabel: string;
+    findPlaceholder: string;
+    replacePlaceholder: string;
+    caseSensitive: string;
+    prefixSuffixTitle: string;
+    prefixLabel: string;
+    suffixLabel: string;
+    prefixPlaceholder: string;
+    suffixPlaceholder: string;
+    dateTokenHint: string;
+    numberingTitle: string;
+    enableNumbering: string;
+    startAt: string;
+    digitsWidth: string;
+    digits1: string;
+    digits2: string;
+    digits3: string;
+    digits4: string;
+    placementLabel: string;
+    placeAtStart: string;
+    placeAtEnd: string;
+    separator: string;
+    sepUnderscore: string;
+    sepHyphen: string;
+    sepSpace: string;
+    sepNone: string;
+    caseCleanupTitle: string;
+    caseLabel: string;
+    spaceLabel: string;
+    caseKeep: string;
+    caseLower: string;
+    caseUpper: string;
+    caseTitle: string;
+    spacesKeep: string;
+    spacesUnderscore: string;
+    spacesHyphen: string;
+    previewHeading: string;
+    colOriginal: string;
+    colNewName: string;
+    changedCount: (count: number) => string;
+    conflictWarning: (count: number) => string;
+    statusUnchanged: string;
+    statusReady: string;
+    statusConflict: string;
+    statusInvalid: string;
+    applyButton: string;
+    applyButtonCount: (count: number) => string;
+    undoButton: string;
+    appliedSuccess: (count: number) => string;
+    undoSuccess: (count: number) => string;
+  };
+  vaults: {
+    title: string;
+    subtitle: string;
+    createVault: string;
+    openExistingVault: string;
+    noVaultsTitle: string;
+    noVaultsBody: string;
+    lockedBadge: string;
+    unlockedBadge: string;
+    unlock: string;
+    lock: string;
+    recoverAccess: string;
+    changePassword: string;
+    removeFromList: string;
+    vaultNameLabel: string;
+    vaultNamePlaceholder: string;
+    vaultLocationLabel: string;
+    chooseLocation: string;
+    passwordLabel: string;
+    passwordPlaceholder: string;
+    confirmPasswordLabel: string;
+    newPasswordLabel: string;
+    currentPasswordLabel: string;
+    recoveryKeyTitle: string;
+    recoveryKeySubtitle: string;
+    recoveryDailyTitle: string;
+    recoveryDailyBody: string;
+    recoverySpareTitle: string;
+    recoverySpareBody: string;
+    saveRecoveryTxt: string;
+    savedRecoveryTxt: string;
+    recoveryTxtContent: (
+      vaultName: string,
+      recoveryKey: string,
+      createdDate: string
+    ) => string;
+    recoveryKeyConfirm: string;
+    recoveryKeyContinue: string;
+    recoveryKeyInputLabel: string;
+    recoveryKeyPlaceholder: string;
+    addFiles: string;
+    dropFilesHint: string;
+    deleteOriginalAfterLock: string;
+    exportSelected: string;
+    exportFile: string;
+    previewFile: string;
+    deleteFile: string;
+    emptyVault: string;
+    colName: string;
+    colSize: string;
+    colAdded: string;
+    colActions: string;
+    previewModalTitle: string;
+    previewUnsupported: string;
+    autoLockedNotice: string;
+    filesAddedSuccess: (count: number) => string;
+    filesExportedSuccess: (count: number) => string;
+    passwordChangedSuccess: string;
+    passwordMismatch: string;
+    passwordTooShort: string;
+  };
+  settings: {
+    title: string;
+    subtitle: string;
+    languageSection: string;
+    languageDesc: string;
+    langEnglish: string;
+    langIndonesian: string;
+    appearanceSection: string;
+    appearanceDesc: string;
+    themeDark: string;
+    themeLight: string;
+    accentLabel: string;
+    customColor: string;
+    accentNames: Record<string, string>;
+    securitySection: string;
+    autoLockLabel: string;
+    autoLockDesc: string;
+    minutesOption: (mins: number) => string;
+    privacySection: string;
+    privacyBody: string;
+  };
+}
+
+export const translations: Record<Language, TranslationSchema> = {
+  en: {
+    nav: {
+      organize: "Organize",
+      rename: "Rename",
+      vaults: "Vaults",
+      settings: "Settings",
+    },
+    common: {
+      apply: "Apply",
+      undo: "Undo",
+      cancel: "Cancel",
+      close: "Close",
+      copy: "Copy",
+      copied: "Copied",
+      browseFolder: "Select Folder",
+      browseFiles: "Select Files",
+      selectAll: "Select All",
+      clearSelection: "Clear Selection",
+      selectedOfTotal: (selected, total) => `${selected} of ${total} selected`,
+      clear: "Clear",
+      refresh: "Refresh",
+      loading: "Working...",
+      before: "Before",
+      after: "After",
+      status: "Status",
+      filesCount: (count) => `${count} ${count === 1 ? "file" : "files"}`,
+    },
+    organize: {
+      title: "Smart Folder Organizer",
+      subtitle:
+        "Group cluttered files into tidy folders with a full preview before anything moves.",
+      sourceLabel: "Source Files or Folder",
+      selectFiles: "Select Files",
+      selectFolder: "Select Folder",
+      noFolderSelected:
+        "Select specific files or a folder, or drag and drop them here.",
+      dropHint: "Drop files or a folder anywhere in this panel",
+      selectedFilesSummary: (count, folderName) =>
+        folderName
+          ? `${count} ${count === 1 ? "file" : "files"} selected in ${folderName}`
+          : `${count} ${count === 1 ? "file" : "files"} selected`,
+      modeLabel: "Group Files By",
+      modeByType: "File Type (Images, Documents, Videos...)",
+      modeByDate: "Modified Date (YYYY-MM)",
+      includeSubfolders: "Include files inside subfolders",
+      conflictLabel: "If a file name already exists",
+      conflictRename: "Keep both by adding (1)",
+      conflictSkip: "Skip conflicting file",
+      previewHeading: "Live Preview (Before → After)",
+      filterAll: "All",
+      categoryLabels: {
+        Documents: "Documents",
+        Images: "Images",
+        Videos: "Videos",
+        Audio: "Audio",
+        Archives: "Archives",
+        Installers: "Installers",
+        Others: "Others",
+      },
+      emptyPreview:
+        "Select files or a folder to preview how they will be organized.",
+      alreadyClean:
+        "Everything selected is already tidy. No files need to move.",
+      plannedMoves: (count) =>
+        `${count} planned ${count === 1 ? "move" : "moves"}`,
+      conflictsFound: (count) =>
+        `${count} name ${count === 1 ? "conflict" : "conflicts"}`,
+      skippedProtected: (count) =>
+        `${count} protected ${count === 1 ? "item" : "items"} skipped`,
+      colFile: "Before (Current File)",
+      colDestination: "After (New Folder & Name)",
+      colNote: "Status",
+      noteReady: "Ready",
+      noteAutoRenamed: "Renamed to avoid overwrite",
+      noteSkippedConflict: "Skipped (already exists)",
+      applyButton: "Organize Files",
+      applyButtonCount: (count) =>
+        count > 0
+          ? `Organize ${count} ${count === 1 ? "File" : "Files"}`
+          : "Organize Files",
+      undoButton: "Undo Last Organize",
+      appliedSuccess: (count) =>
+        `Organized ${count} ${count === 1 ? "file" : "files"} cleanly.`,
+      undoSuccess: (count) =>
+        `Restored ${count} ${count === 1 ? "file" : "files"} to original locations.`,
+    },
+    rename: {
+      title: "Batch File Renamer",
+      subtitle:
+        "Pick a simple mode below to rename one or many files safely while keeping file extensions intact.",
+      pickFolder: "Select Folder",
+      pickFiles: "Select Files",
+      dropHint: "Or drag and drop files or a folder here",
+      noFilesSelected:
+        "Select specific files or a folder to preview new file names.",
+      preserveExtension: "Protect file extensions (.pdf, .jpg, .docx)",
+      autoResolveConflicts: "Number duplicate names automatically",
+      rulesHeading: "Rename Mode",
+      resetRules: "Reset",
+      tabNewName: "New Name",
+      tabFindReplace: "Find & Replace",
+      tabAddClean: "Add Text & Clean Up",
+      newBaseNameLabel: "New File Name",
+      newBaseNamePlaceholder: "e.g. Vacation or Sanim",
+      newNameAutoNumberHint:
+        "1 selected file becomes Name.ext • Multiple files automatically become Name_001.ext, Name_002.ext",
+      findReplaceTitle: "Find & Replace",
+      findLabel: "Find text",
+      replaceLabel: "Replace with",
+      findPlaceholder: "Text to find...",
+      replacePlaceholder: "Replacement text (leave blank to remove)...",
+      caseSensitive: "Match exact letter case",
+      prefixSuffixTitle: "Add Prefix or Suffix",
+      prefixLabel: "Prefix (at start)",
+      suffixLabel: "Suffix (at end)",
+      prefixPlaceholder: "e.g. {date}_",
+      suffixPlaceholder: "e.g. _final",
+      dateTokenHint:
+        "Tip: Use {date} to insert each file's modified date (YYYY-MM-DD).",
+      numberingTitle: "Auto Numbering",
+      enableNumbering: "Add sequence numbers",
+      startAt: "Start number",
+      digitsWidth: "Number format",
+      digits1: "1 digit (1, 2)",
+      digits2: "2 digits (01, 02)",
+      digits3: "3 digits (001, 002)",
+      digits4: "4 digits (0001, 0002)",
+      placementLabel: "Position",
+      placeAtStart: "At start",
+      placeAtEnd: "At end",
+      separator: "Separator",
+      sepUnderscore: "Underscore (_)",
+      sepHyphen: "Hyphen (-)",
+      sepSpace: "Space",
+      sepNone: "None",
+      caseCleanupTitle: "Letter Case & Space Cleanup",
+      caseLabel: "Letter Case",
+      spaceLabel: "Space Cleanup",
+      caseKeep: "Keep original case",
+      caseLower: "lowercase",
+      caseUpper: "UPPERCASE",
+      caseTitle: "Title Case",
+      spacesKeep: "Keep spaces",
+      spacesUnderscore: "Replace spaces with _",
+      spacesHyphen: "Replace spaces with -",
+      previewHeading: "Live Preview (Original Name → New Name)",
+      colOriginal: "Original Name",
+      colNewName: "New Name",
+      changedCount: (count) =>
+        `${count} ${count === 1 ? "file" : "files"} will be renamed`,
+      conflictWarning: (count) =>
+        `${count} duplicate or invalid ${count === 1 ? "name" : "names"} — resolve before applying`,
+      statusUnchanged: "Unchanged",
+      statusReady: "Ready",
+      statusConflict: "Duplicate name",
+      statusInvalid: "Invalid name",
+      applyButton: "Rename Files",
+      applyButtonCount: (count) =>
+        count > 0
+          ? `Rename ${count} ${count === 1 ? "File" : "Files"}`
+          : "Rename Files",
+      undoButton: "Undo Last Rename",
+      appliedSuccess: (count) =>
+        `Renamed ${count} ${count === 1 ? "file" : "files"} safely.`,
+      undoSuccess: (count) =>
+        `Restored ${count} original file ${count === 1 ? "name" : "names"}.`,
+    },
+    vaults: {
+      title: "Vaults",
+      subtitle:
+        "Lock sensitive files inside portable protected vaults stored anywhere on your computer or USB drive.",
+      createVault: "Create Vault",
+      openExistingVault: "Open Existing Vault",
+      noVaultsTitle: "No vaults yet",
+      noVaultsBody:
+        "Create a new vault or open an existing vault folder from your computer or external drive.",
+      lockedBadge: "Locked",
+      unlockedBadge: "Unlocked",
+      unlock: "Unlock",
+      lock: "Lock",
+      recoverAccess: "Use Recovery Key",
+      changePassword: "Change Password",
+      removeFromList: "Remove from List",
+      vaultNameLabel: "Vault Name",
+      vaultNamePlaceholder: "e.g. Personal, Taxes, Work",
+      vaultLocationLabel: "Vault Folder Location",
+      chooseLocation: "Choose Folder",
+      passwordLabel: "Password or PIN",
+      passwordPlaceholder: "Enter password or PIN",
+      confirmPasswordLabel: "Confirm Password or PIN",
+      newPasswordLabel: "New Password or PIN",
+      currentPasswordLabel: "Current Password or PIN",
+      recoveryKeyTitle: "Save Your Offline Recovery Key",
+      recoveryKeySubtitle:
+        "Your vault is ready! Before continuing, please save this one-time offline spare key.",
+      recoveryDailyTitle: "Daily Unlocking: Use Your Password or PIN",
+      recoveryDailyBody:
+        "For everyday unlocking, you simply use the Password or PIN you just created—not this long code.",
+      recoverySpareTitle: "Emergency Spare Key (100% Offline)",
+      recoverySpareBody:
+        "FileNest works 100% offline with no cloud account or email password reset. Keep this Recovery Key as your emergency spare key in case you ever forget your Password or PIN. It is shown only once.",
+      saveRecoveryTxt: "Save as .txt",
+      savedRecoveryTxt: "Saved as .txt",
+      recoveryTxtContent: (vaultName, recoveryKey, createdDate) =>
+        [
+          "FileNest — Vault Recovery Key (Offline Spare Key)",
+          "=================================================",
+          `Vault Name   : ${vaultName}`,
+          `Created Date : ${createdDate}`,
+          "",
+          "RECOVERY KEY :",
+          recoveryKey,
+          "",
+          "IMPORTANT — HOW THIS WORKS:",
+          "1. Daily Unlocking: Use your normal Password or PIN to open your vault every day.",
+          "2. Offline Spare Key: FileNest runs 100% offline with no email password reset.",
+          "   If you ever forget your Password or PIN, click 'Use Recovery Key' in FileNest",
+          "   and paste the Recovery Key above to set a new password.",
+          "3. Keep this file somewhere safe (such as a USB drive or safe backup folder).",
+          "",
+        ].join("\n"),
+      recoveryKeyConfirm:
+        "I have copied or saved this Recovery Key in a safe place.",
+      recoveryKeyContinue: "Done, Open Vault",
+      recoveryKeyInputLabel: "Recovery Key",
+      recoveryKeyPlaceholder: "Enter your Recovery Key",
+      addFiles: "Add Files",
+      dropFilesHint: "Drop files here to lock them inside this vault",
+      deleteOriginalAfterLock:
+        "Delete original source file after locking completes",
+      exportSelected: "Export All / Selected",
+      exportFile: "Export",
+      previewFile: "Preview",
+      deleteFile: "Delete",
+      emptyVault: "This vault is empty. Click Add Files or drop files here.",
+      colName: "File Name",
+      colSize: "Size",
+      colAdded: "Date Added",
+      colActions: "Actions",
+      previewModalTitle: "In-App File Preview",
+      previewUnsupported:
+        "Preview is available for images, text documents, and PDFs. Export this file to open it in another app.",
+      autoLockedNotice: "Vaults were automatically locked due to inactivity.",
+      filesAddedSuccess: (count) =>
+        `Locked ${count} ${count === 1 ? "file" : "files"} into vault.`,
+      filesExportedSuccess: (count) =>
+        `Exported ${count} ${count === 1 ? "file" : "files"} to folder.`,
+      passwordChangedSuccess: "Vault password updated.",
+      passwordMismatch: "Passwords do not match.",
+      passwordTooShort: "Please enter at least 4 characters.",
+    },
+    settings: {
+      title: "Settings",
+      subtitle: "Customize language, appearance, and vault auto-lock behavior.",
+      languageSection: "Language",
+      languageDesc: "Switch interface labels immediately without restarting.",
+      langEnglish: "English",
+      langIndonesian: "Bahasa Indonesia",
+      appearanceSection: "Appearance",
+      appearanceDesc: "Choose light or dark surfaces and an accent color.",
+      themeDark: "Dark",
+      themeLight: "Light",
+      accentLabel: "Accent Color",
+      customColor: "Custom Color",
+      accentNames: {
+        blue: "Blue",
+        emerald: "Emerald",
+        amber: "Amber",
+        rose: "Rose",
+        violet: "Violet",
+        slate: "Slate",
+      },
+      securitySection: "Vault Protection",
+      autoLockLabel: "Auto-Lock Inactive Vaults",
+      autoLockDesc:
+        "Automatically lock open vaults after FileNest stays idle for this duration.",
+      minutesOption: (mins) => `${mins} ${mins === 1 ? "minute" : "minutes"}`,
+      privacySection: "100% Local Operation",
+      privacyBody:
+        "FileNest runs entirely on your device with zero cloud accounts, zero background connections, and zero tracking.",
+    },
+  },
+  id: {
+    nav: {
+      organize: "Rapikan",
+      rename: "Ganti Nama",
+      vaults: "Brankas",
+      settings: "Pengaturan",
+    },
+    common: {
+      apply: "Terapkan",
+      undo: "Urungkan",
+      cancel: "Batal",
+      close: "Tutup",
+      copy: "Salin",
+      copied: "Tersalin",
+      browseFolder: "Pilih Folder",
+      browseFiles: "Pilih File Tertentu",
+      selectAll: "Pilih Semua",
+      clearSelection: "Hapus Pilihan",
+      selectedOfTotal: (selected, total) => `${selected} dari ${total} dipilih`,
+      clear: "Bersihkan",
+      refresh: "Muat Ulang",
+      loading: "Memproses...",
+      before: "Sebelum",
+      after: "Sesudah",
+      status: "Status",
+      filesCount: (count) => `${count} file`,
+    },
+    organize: {
+      title: "Perapi Folder Pintar",
+      subtitle:
+        "Kelompokkan file yang berantakan ke folder rapi dengan pratinjau lengkap sebelum dipindahkan.",
+      sourceLabel: "Sumber File atau Folder",
+      selectFiles: "Pilih File Tertentu",
+      selectFolder: "Pilih Folder",
+      noFolderSelected:
+        "Pilih file tertentu atau folder, atau tarik dan lepas ke area ini.",
+      dropHint: "Tarik dan lepas file atau folder di area ini",
+      selectedFilesSummary: (count, folderName) =>
+        folderName
+          ? `${count} file dipilih di ${folderName}`
+          : `${count} file dipilih`,
+      modeLabel: "Kelompokkan Berdasarkan",
+      modeByType: "Jenis File (Gambar, Dokumen, Video...)",
+      modeByDate: "Tanggal Diubah (YYYY-MM)",
+      includeSubfolders: "Sertakan file di dalam subfolder",
+      conflictLabel: "Jika nama file sudah ada",
+      conflictRename: "Simpan keduanya dengan tambahan (1)",
+      conflictSkip: "Lewati file yang bentrok",
+      previewHeading: "Pratinjau Langsung (Sebelum → Sesudah)",
+      filterAll: "Semua",
+      categoryLabels: {
+        Documents: "Dokumen",
+        Images: "Gambar",
+        Videos: "Video",
+        Audio: "Audio",
+        Archives: "Arsip",
+        Installers: "Aplikasi",
+        Others: "Lainnya",
+      },
+      emptyPreview:
+        "Pilih file atau folder untuk melihat rencana perapian file.",
+      alreadyClean:
+        "Semua file terpilih sudah rapi. Tidak ada yang perlu dipindahkan.",
+      plannedMoves: (count) => `${count} rencana pemindahan`,
+      conflictsFound: (count) => `${count} nama bentrok`,
+      skippedProtected: (count) => `${count} item terlindungi dilewati`,
+      colFile: "Sebelum (File Saat Ini)",
+      colDestination: "Sesudah (Folder & Nama Baru)",
+      colNote: "Status",
+      noteReady: "Siap",
+      noteAutoRenamed: "Diberi nomor agar tidak menimpa",
+      noteSkippedConflict: "Dilewati (sudah ada)",
+      applyButton: "Rapikan File",
+      applyButtonCount: (count) =>
+        count > 0 ? `Rapikan ${count} File` : "Rapikan File",
+      undoButton: "Urungkan Perapian Terakhir",
+      appliedSuccess: (count) => `Berhasil merapikan ${count} file.`,
+      undoSuccess: (count) =>
+        `Berhasil mengembalikan ${count} file ke posisi semula.`,
+    },
+    rename: {
+      title: "Ganti Nama Massal",
+      subtitle:
+        "Pilih mode sederhana di bawah untuk mengganti satu atau banyak nama file sekaligus tanpa merusak ekstensi.",
+      pickFolder: "Pilih Folder",
+      pickFiles: "Pilih File Tertentu",
+      dropHint: "Atau tarik dan lepas file atau folder ke sini",
+      noFilesSelected:
+        "Pilih file tertentu atau folder untuk melihat pratinjau nama baru.",
+      preserveExtension: "Lindungi ekstensi file (.pdf, .jpg, .docx)",
+      autoResolveConflicts: "Beri nomor otomatis jika nama ganda",
+      rulesHeading: "Mode Ganti Nama",
+      resetRules: "Atur Ulang",
+      tabNewName: "Nama Baru",
+      tabFindReplace: "Cari & Ganti",
+      tabAddClean: "Tambah Teks & Rapikan",
+      newBaseNameLabel: "Nama File Baru",
+      newBaseNamePlaceholder: "mis. Liburan atau Sanim",
+      newNameAutoNumberHint:
+        "1 file terpilih menjadi Nama.ext • Lebih dari 1 file otomatis diberi nomor Nama_001.ext, Nama_002.ext",
+      findReplaceTitle: "Cari & Ganti",
+      findLabel: "Cari teks",
+      replaceLabel: "Ganti dengan",
+      findPlaceholder: "Teks yang dicari...",
+      replacePlaceholder: "Teks pengganti (kosongkan untuk menghapus)...",
+      caseSensitive: "Cocokkan huruf besar/kecil",
+      prefixSuffixTitle: "Tambah Awalan atau Akhiran",
+      prefixLabel: "Awalan (di awal)",
+      suffixLabel: "Akhiran (di akhir)",
+      prefixPlaceholder: "mis. {date}_",
+      suffixPlaceholder: "mis. _final",
+      dateTokenHint:
+        "Tips: Gunakan {date} untuk menyisipkan tanggal file (YYYY-MM-DD).",
+      numberingTitle: "Penomoran Otomatis",
+      enableNumbering: "Tambahkan nomor urut",
+      startAt: "Mulai nomor",
+      digitsWidth: "Format nomor",
+      digits1: "1 digit (1, 2)",
+      digits2: "2 digit (01, 02)",
+      digits3: "3 digit (001, 002)",
+      digits4: "4 digit (0001, 0002)",
+      placementLabel: "Posisi",
+      placeAtStart: "Di awal",
+      placeAtEnd: "Di akhir",
+      separator: "Pemisah",
+      sepUnderscore: "Garis bawah (_)",
+      sepHyphen: "Tanda hubung (-)",
+      sepSpace: "Spasi",
+      sepNone: "Tanpa pemisah",
+      caseCleanupTitle: "Huruf & Pembersih Spasi",
+      caseLabel: "Huruf Besar / Kecil",
+      spaceLabel: "Pembersih Spasi",
+      caseKeep: "Pertahankan huruf asli",
+      caseLower: "huruf kecil",
+      caseUpper: "HURUF BESAR",
+      caseTitle: "Huruf Judul",
+      spacesKeep: "Biarkan spasi",
+      spacesUnderscore: "Ubah spasi menjadi _",
+      spacesHyphen: "Ubah spasi menjadi -",
+      previewHeading: "Pratinjau Langsung (Nama Asli → Nama Baru)",
+      colOriginal: "Nama Asli",
+      colNewName: "Nama Baru",
+      changedCount: (count) => `${count} file akan diganti namanya`,
+      conflictWarning: (count) =>
+        `${count} nama ganda atau tidak valid — selesaikan sebelum menerapkan`,
+      statusUnchanged: "Tetap",
+      statusReady: "Siap",
+      statusConflict: "Nama ganda",
+      statusInvalid: "Nama tidak valid",
+      applyButton: "Ganti Nama File",
+      applyButtonCount: (count) =>
+        count > 0 ? `Ganti Nama ${count} File` : "Ganti Nama File",
+      undoButton: "Urungkan Ganti Nama",
+      appliedSuccess: (count) => `Berhasil mengganti nama ${count} file.`,
+      undoSuccess: (count) => `Berhasil mengembalikan ${count} nama file asli.`,
+    },
+    vaults: {
+      title: "Brankas",
+      subtitle:
+        "Simpan file penting di dalam brankas portabel terkunci di komputer atau flashdisk Anda.",
+      createVault: "Buat Brankas",
+      openExistingVault: "Buka Brankas yang Ada",
+      noVaultsTitle: "Belum ada brankas",
+      noVaultsBody:
+        "Buat brankas baru atau buka folder brankas yang sudah ada dari komputer maupun drive eksternal.",
+      lockedBadge: "Terkunci",
+      unlockedBadge: "Terbuka",
+      unlock: "Buka Kunci",
+      lock: "Kunci",
+      recoverAccess: "Gunakan Kunci Pemulihan",
+      changePassword: "Ubah Kata Sandi",
+      removeFromList: "Hapus dari Daftar",
+      vaultNameLabel: "Nama Brankas",
+      vaultNamePlaceholder: "mis. Pribadi, Dokumen Kerja",
+      vaultLocationLabel: "Lokasi Folder Brankas",
+      chooseLocation: "Pilih Folder",
+      passwordLabel: "Kata Sandi atau PIN",
+      passwordPlaceholder: "Masukkan kata sandi atau PIN",
+      confirmPasswordLabel: "Konfirmasi Kata Sandi atau PIN",
+      newPasswordLabel: "Kata Sandi atau PIN Baru",
+      currentPasswordLabel: "Kata Sandi atau PIN Saat Ini",
+      recoveryKeyTitle: "Simpan Kunci Pemulihan Offline Anda",
+      recoveryKeySubtitle:
+        "Brankas Anda siap digunakan! Sebelum lanjut, simpan kunci cadangan offline satu kali ini.",
+      recoveryDailyTitle: "Buka Kunci Sehari-hari: Gunakan Kata Sandi atau PIN",
+      recoveryDailyBody:
+        "Untuk penggunaan sehari-hari, Anda cukup memakai Kata Sandi atau PIN yang baru dibuat—bukan kode panjang ini.",
+      recoverySpareTitle: "Kunci Cadangan Darurat (100% Offline)",
+      recoverySpareBody:
+        "FileNest bekerja 100% offline tanpa akun cloud atau fitur lupa kata sandi lewat email. Simpan Kunci Pemulihan ini sebagai kunci cadangan darurat jika suatu saat Anda lupa Kata Sandi atau PIN. Kode ini hanya ditampilkan satu kali.",
+      saveRecoveryTxt: "Simpan ke .txt",
+      savedRecoveryTxt: "Tersimpan (.txt)",
+      recoveryTxtContent: (vaultName, recoveryKey, createdDate) =>
+        [
+          "FileNest — Kunci Pemulihan Brankas (Kunci Cadangan Offline)",
+          "===========================================================",
+          `Nama Brankas   : ${vaultName}`,
+          `Tanggal Dibuat : ${createdDate}`,
+          "",
+          "KUNCI PEMULIHAN (RECOVERY KEY) :",
+          recoveryKey,
+          "",
+          "PENTING — CARA MENGGUNAKAN KUNCI INI:",
+          "1. Pemakaian Sehari-hari: Gunakan Kata Sandi atau PIN Anda seperti biasa.",
+          "2. Kunci Cadangan Offline: FileNest berjalan 100% offline tanpa reset email.",
+          "   Jika Anda lupa Kata Sandi atau PIN, klik 'Gunakan Kunci Pemulihan' di FileNest",
+          "   lalu masukkan kode di atas untuk membuat kata sandi baru.",
+          "3. Simpan file .txt ini di tempat aman (misalnya di flashdisk atau folder cadangan).",
+          "",
+        ].join("\n"),
+      recoveryKeyConfirm:
+        "Saya sudah menyalin atau menyimpan Kunci Pemulihan ini di tempat aman.",
+      recoveryKeyContinue: "Selesai, Buka Brankas",
+      recoveryKeyInputLabel: "Kunci Pemulihan",
+      recoveryKeyPlaceholder: "Masukkan Kunci Pemulihan Anda",
+      addFiles: "Tambah File",
+      dropFilesHint: "Tarik file ke sini untuk menguncinya ke dalam brankas",
+      deleteOriginalAfterLock:
+        "Hapus file asli setelah berhasil dikunci ke brankas",
+      exportSelected: "Keluarkan File Terpilih",
+      exportFile: "Keluarkan",
+      previewFile: "Pratinjau",
+      deleteFile: "Hapus",
+      emptyVault:
+        "Brankas ini masih kosong. Klik Tambah File atau tarik file ke sini.",
+      colName: "Nama File",
+      colSize: "Ukuran",
+      colAdded: "Tanggal Masuk",
+      colActions: "Tindakan",
+      previewModalTitle: "Pratinjau File",
+      previewUnsupported:
+        "Pratinjau tersedia untuk gambar, dokumen teks, dan PDF. Keluarkan file ini untuk membukanya di aplikasi lain.",
+      autoLockedNotice: "Brankas dikunci otomatis karena tidak ada aktivitas.",
+      filesAddedSuccess: (count) =>
+        `Berhasil mengunci ${count} file ke dalam brankas.`,
+      filesExportedSuccess: (count) =>
+        `Berhasil mengeluarkan ${count} file ke folder tujuan.`,
+      passwordChangedSuccess: "Kata sandi brankas berhasil diperbarui.",
+      passwordMismatch: "Konfirmasi kata sandi tidak cocok.",
+      passwordTooShort: "Masukkan minimal 4 karakter.",
+    },
+    settings: {
+      title: "Pengaturan",
+      subtitle:
+        "Sesuaikan bahasa tampilan, tema warna, dan penguncian otomatis brankas.",
+      languageSection: "Bahasa",
+      languageDesc:
+        "Ubah bahasa antarmuka secara langsung tanpa memulai ulang aplikasi.",
+      langEnglish: "English",
+      langIndonesian: "Bahasa Indonesia",
+      appearanceSection: "Tampilan",
+      appearanceDesc: "Pilih mode gelap atau terang serta warna aksen.",
+      themeDark: "Gelap",
+      themeLight: "Terang",
+      accentLabel: "Warna Aksen",
+      customColor: "Warna Kustom",
+      accentNames: {
+        blue: "Biru",
+        emerald: "Zamrud",
+        amber: "Kuning Tua",
+        rose: "Merah Muda",
+        violet: "Ungu",
+        slate: "Abu-abu",
+      },
+      securitySection: "Perlindungan Brankas",
+      autoLockLabel: "Kunci Otomatis Saat Tidak Aktif",
+      autoLockDesc:
+        "Kunci brankas yang terbuka secara otomatis setelah aplikasi tidak digunakan selama waktu ini.",
+      minutesOption: (mins) => `${mins} menit`,
+      privacySection: "100% Lokal di Perangkat Anda",
+      privacyBody:
+        "FileNest berjalan sepenuhnya secara lokal tanpa akun cloud, tanpa koneksi latar belakang, dan tanpa pelacakan.",
+    },
+  },
+};
