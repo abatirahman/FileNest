@@ -121,6 +121,7 @@ function buildEffectiveRules(
 
 export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
   const [source, setSource] = useState<RenameSource | null>(null);
+  const [includeSubfolders, setIncludeSubfolders] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<RenameMode>("new_name");
   const [rules, setRules] = useState<RenameRules>(createDefaultRules);
   const [excludedPaths, setExcludedPaths] = useState<Set<string>>(new Set());
@@ -154,6 +155,7 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
   const runPreview = useCallback(
     async (
       activeSource: RenameSource,
+      nextSubfolders: boolean,
       activeRules: RenameRules,
       currentExcluded: Set<string>
     ) => {
@@ -165,9 +167,26 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
 
         const res = await previewRename({
           source: activeSource,
+          includeSubfolders: nextSubfolders,
           rules: activeRules,
           selectedPaths,
         });
+
+        // If a single dropped path turned out to be a directory on disk, normalize source state to folder
+        if (
+          activeSource.kind === "files" &&
+          res.isFolderSource &&
+          res.sourceFolder
+        ) {
+          setSource((curr) =>
+            curr &&
+            curr.kind === "files" &&
+            curr.filePaths.length === 1
+              ? { kind: "folder", folderPath: res.sourceFolder! }
+              : curr
+          );
+        }
+
         allSourcePathsRef.current = res.items.map((i) => i.sourcePath);
         setPreview(res);
         setBanner((prev) => (prev?.kind === "error" ? null : prev));
@@ -185,10 +204,10 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
       return;
     }
     const timer = window.setTimeout(() => {
-      void runPreview(source, effectiveRules, excludedPaths);
+      void runPreview(source, includeSubfolders, effectiveRules, excludedPaths);
     }, 80);
     return () => window.clearTimeout(timer);
-  }, [source, effectiveRules, excludedPaths, runPreview]);
+  }, [source, includeSubfolders, effectiveRules, excludedPaths, runPreview]);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -320,6 +339,7 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
 
       const res = await applyRename({
         source,
+        includeSubfolders,
         rules: effectiveRules,
         selectedPaths,
       });
@@ -334,29 +354,53 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
       });
       await onRefreshUndo();
 
-      if (source.kind === "files") {
-        // Update selected file paths to their newly renamed destinations (unchecked files keep their paths)
-        const updatedPaths = preview.items.map((item) => {
-          if (item.status !== "ready") {
-            return item.sourcePath;
+      if (preview.isFolderSource && preview.sourceFolder) {
+        const folderSource: RenameSource = {
+          kind: "folder",
+          folderPath: preview.sourceFolder,
+        };
+        setSource(folderSource);
+        await runPreview(
+          folderSource,
+          includeSubfolders,
+          clearedEffective,
+          excludedPaths
+        );
+      } else if (source.kind === "files") {
+        // Rewrite any direct file paths that were renamed while keeping dropped directory paths intact
+        const renamedMap = new Map<string, string>();
+        for (const item of preview.items) {
+          if (item.status === "ready") {
+            const lastSlash = Math.max(
+              item.sourcePath.lastIndexOf("/"),
+              item.sourcePath.lastIndexOf("\\")
+            );
+            const dir =
+              lastSlash >= 0 ? item.sourcePath.slice(0, lastSlash + 1) : "";
+            renamedMap.set(item.sourcePath, `${dir}${item.newName}`);
           }
-          const lastSlash = Math.max(
-            item.sourcePath.lastIndexOf("/"),
-            item.sourcePath.lastIndexOf("\\")
-          );
-          const dir =
-            lastSlash >= 0 ? item.sourcePath.slice(0, lastSlash + 1) : "";
-          return `${dir}${item.newName}`;
-        });
-        allSourcePathsRef.current = updatedPaths;
+        }
+        const updatedInputPaths = source.filePaths.map(
+          (p) => renamedMap.get(p) ?? p
+        );
         const nextSource: RenameSource = {
           kind: "files",
-          filePaths: updatedPaths,
+          filePaths: updatedInputPaths,
         };
         setSource(nextSource);
-        await runPreview(nextSource, clearedEffective, excludedPaths);
+        await runPreview(
+          nextSource,
+          includeSubfolders,
+          clearedEffective,
+          excludedPaths
+        );
       } else {
-        await runPreview(source, clearedEffective, excludedPaths);
+        await runPreview(
+          source,
+          includeSubfolders,
+          clearedEffective,
+          excludedPaths
+        );
       }
     } catch (err) {
       setBanner({ kind: "error", text: String(err) });
@@ -377,7 +421,12 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
       });
       await onRefreshUndo();
       if (source && source.kind === "folder") {
-        await runPreview(source, effectiveRules, excludedPaths);
+        await runPreview(
+          source,
+          includeSubfolders,
+          effectiveRules,
+          excludedPaths
+        );
       } else {
         selectNewSource({ kind: "folder", folderPath: lastUndo.targetDir });
       }
@@ -398,6 +447,21 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
   const issuesCount =
     (preview?.conflictCount ?? 0) + (preview?.invalidCount ?? 0);
   const readyCount = preview?.changedCount ?? 0;
+
+  const sourceDisplayText = useMemo(() => {
+    if (!source) return t.rename.dropHint;
+    if (source.kind === "folder") return source.folderPath;
+    if (preview?.isFolderSource && preview.sourceFolder) {
+      return preview.sourceFolder;
+    }
+    if (preview?.hasDirectoryInputs) {
+      return t.rename.expandedDropSummary(
+        preview.items.length,
+        source.filePaths.length
+      );
+    }
+    return t.common.filesCount(source.filePaths.length);
+  }, [source, preview, t.rename, t.common]);
 
   const modeTabs: Array<{ id: RenameMode; label: string; desc: string }> = [
     {
@@ -480,72 +544,80 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
         </div>
       )}
 
-      {/* Source Selection Bar */}
+      {/* Source Selection Bar + Recursive Subfolder Scanning Toggle */}
       <section
-        className="p-4 rounded-xl flex flex-wrap items-center justify-between gap-3"
+        className="p-4 rounded-xl flex flex-col gap-3"
         style={{
           backgroundColor: dragActive
             ? "var(--accent-soft)"
             : "var(--bg-surface)",
         }}
       >
-        <div className="flex flex-wrap items-center gap-2.5 min-w-0 flex-1">
-          <button
-            type="button"
-            onClick={handlePickFiles}
-            disabled={busy}
-            className="fn-btn fn-btn-secondary"
-          >
-            <FilePlus2 className="w-4 h-4" />
-            <span>{t.rename.pickFiles}</span>
-          </button>
-          <button
-            type="button"
-            onClick={handlePickFolder}
-            disabled={busy}
-            className="fn-btn fn-btn-secondary"
-          >
-            <FolderOpen className="w-4 h-4" />
-            <span>{t.rename.pickFolder}</span>
-          </button>
-          <span
-            className="text-[13.5px] ml-1 truncate"
-            style={{
-              color: source ? "var(--text-primary)" : "var(--text-muted)",
-            }}
-            title={
-              source?.kind === "folder" ? source.folderPath : undefined
-            }
-          >
-            {source
-              ? source.kind === "folder"
-                ? source.folderPath
-                : t.common.filesCount(source.filePaths.length)
-              : t.rename.dropHint}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setRules(createDefaultRules())}
-            className="fn-btn fn-btn-ghost"
-          >
-            {t.rename.resetRules}
-          </button>
-          {source && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0 flex-1">
             <button
               type="button"
-              onClick={() => {
-                selectNewSource(null);
-                setBanner(null);
+              onClick={handlePickFiles}
+              disabled={busy}
+              className="fn-btn fn-btn-secondary"
+            >
+              <FilePlus2 className="w-4 h-4" />
+              <span>{t.rename.pickFiles}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handlePickFolder}
+              disabled={busy}
+              className="fn-btn fn-btn-secondary"
+            >
+              <FolderOpen className="w-4 h-4" />
+              <span>{t.rename.pickFolder}</span>
+            </button>
+            <span
+              className="text-[13.5px] ml-1 truncate"
+              style={{
+                color: source ? "var(--text-primary)" : "var(--text-muted)",
               }}
+              title={source ? sourceDisplayText : undefined}
+            >
+              {sourceDisplayText}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setRules(createDefaultRules())}
               className="fn-btn fn-btn-ghost"
             >
-              {t.common.clear}
+              {t.rename.resetRules}
             </button>
-          )}
+            {source && (
+              <button
+                type="button"
+                onClick={() => {
+                  selectNewSource(null);
+                  setBanner(null);
+                }}
+                className="fn-btn fn-btn-ghost"
+              >
+                {t.common.clear}
+              </button>
+            )}
+          </div>
         </div>
+
+        <label className="inline-flex items-center gap-2.5 cursor-pointer text-[14px] w-fit">
+          <input
+            type="checkbox"
+            checked={includeSubfolders}
+            onChange={(e) => setIncludeSubfolders(e.target.checked)}
+            className="w-4 h-4 rounded accent-[var(--accent)]"
+          />
+          <span style={{ color: "var(--text-secondary)" }}>
+            {t.rename.includeSubfolders}
+          </span>
+        </label>
       </section>
 
       {/* Focused 3-Mode Tabbed Rename Rules Surface */}
@@ -915,6 +987,18 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
                 ({t.common.selectedOfTotal(selectedCount, totalRowCount)})
               </span>
 
+              {preview.skippedCount > 0 && (
+                <span
+                  className="px-2.5 py-0.5 rounded-md font-medium"
+                  style={{
+                    backgroundColor: "var(--status-warning-bg)",
+                    color: "var(--status-warning)",
+                  }}
+                >
+                  {t.rename.skippedCountBadge(preview.skippedCount)}
+                </span>
+              )}
+
               {issuesCount > 0 && (
                 <span
                   className="px-2.5 py-0.5 rounded-md font-medium"
@@ -949,12 +1033,21 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
           )}
         </div>
 
-        {!preview || preview.items.length === 0 ? (
+        {!source || !preview ? (
           <div
             className="py-12 px-6 text-center text-[14.5px]"
             style={{ color: "var(--text-muted)" }}
           >
             {t.rename.noFilesSelected}
+          </div>
+        ) : preview.items.length === 0 ? (
+          <div
+            className="py-12 px-6 text-center text-[14.5px]"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            {!includeSubfolders
+              ? t.rename.emptyFolderNoDirectFiles
+              : t.rename.emptyFolderEvenWithSubfolders}
           </div>
         ) : (
           <div className="overflow-x-auto max-h-[340px] overflow-y-auto">
@@ -996,6 +1089,8 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
                   const isError =
                     isChecked &&
                     (item.status === "conflict" || item.status === "invalid");
+                  const displayOrig =
+                    item.relativePath || item.originalName;
                   return (
                     <tr
                       key={item.sourcePath}
@@ -1018,15 +1113,15 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
                           type="checkbox"
                           checked={isChecked}
                           onChange={() => toggleRow(item.sourcePath)}
-                          aria-label={item.originalName}
+                          aria-label={displayOrig}
                           className="w-4 h-4 rounded accent-[var(--accent)] cursor-pointer"
                         />
                       </td>
                       <td
                         className="py-2.5 px-4 truncate max-w-[240px]"
-                        title={item.originalName}
+                        title={displayOrig}
                       >
-                        {item.originalName}
+                        {displayOrig}
                       </td>
                       <td className="py-2.5 px-2 text-center">
                         <ArrowRight
@@ -1039,6 +1134,8 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
                         style={{
                           color: isError
                             ? "var(--status-danger)"
+                            : item.status === "skipped"
+                            ? "var(--status-warning)"
                             : item.status === "unchanged" || !isChecked
                             ? "var(--text-muted)"
                             : "var(--text-primary)",
@@ -1056,6 +1153,15 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
                         {item.status === "unchanged" && (
                           <span style={{ color: "var(--text-muted)" }}>
                             {t.rename.statusUnchanged}
+                          </span>
+                        )}
+                        {item.status === "skipped" && (
+                          <span
+                            className="font-medium"
+                            style={{ color: "var(--status-warning)" }}
+                            title={item.error ?? undefined}
+                          >
+                            {t.rename.statusSkippedEmpty}
                           </span>
                         )}
                         {item.status === "conflict" && (

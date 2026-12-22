@@ -39,6 +39,7 @@ export interface TranslationSchema {
     noFolderSelected: string;
     dropHint: string;
     selectedFilesSummary: (count: number, folderName?: string) => string;
+    expandedDropSummary: (scannedCount: number, inputCount: number) => string;
     destinationLabel: string;
     destinationSameAsSource: string;
     chooseDestination: string;
@@ -46,6 +47,8 @@ export interface TranslationSchema {
     modeLabel: string;
     modeByType: string;
     modeByDate: string;
+    modeDirect: string;
+    directModeNeedsDestHint: string;
     includeSubfolders: string;
     conflictLabel: string;
     conflictRename: string;
@@ -76,7 +79,11 @@ export interface TranslationSchema {
     pickFolder: string;
     pickFiles: string;
     dropHint: string;
+    includeSubfolders: string;
+    expandedDropSummary: (scannedCount: number, inputCount: number) => string;
     noFilesSelected: string;
+    emptyFolderNoDirectFiles: string;
+    emptyFolderEvenWithSubfolders: string;
     preserveExtension: string;
     autoResolveConflicts: string;
     rulesHeading: string;
@@ -133,9 +140,11 @@ export interface TranslationSchema {
     colOriginal: string;
     colNewName: string;
     changedCount: (count: number) => string;
+    skippedCountBadge: (count: number) => string;
     conflictWarning: (count: number) => string;
     statusUnchanged: string;
     statusReady: string;
+    statusSkippedEmpty: string;
     statusConflict: string;
     statusInvalid: string;
     applyButton: string;
@@ -204,6 +213,7 @@ export interface TranslationSchema {
     exportSelected: string;
     exportSelectedCount: (count: number) => string;
     exportFile: string;
+    rowExportShort: string;
     previewFile: string;
     deleteFile: string;
     confirmDeleteFileTitle: string;
@@ -222,6 +232,10 @@ export interface TranslationSchema {
     passwordChangedSuccess: string;
     passwordMismatch: string;
     passwordTooShort: string;
+    errInvalidCredentials: string;
+    errVaultLocked: string;
+    errNotAVault: string;
+    errSaveKeyOutsideVault: string;
   };
   settings: {
     title: string;
@@ -291,6 +305,8 @@ export const translations: Record<Language, TranslationSchema> = {
         folderName
           ? `${count} ${count === 1 ? "file" : "files"} selected in ${folderName}`
           : `${count} ${count === 1 ? "file" : "files"} selected`,
+      expandedDropSummary: (scannedCount, inputCount) =>
+        `${scannedCount} ${scannedCount === 1 ? "file" : "files"} found across ${inputCount} selected items`,
       destinationLabel: "Destination Folder",
       destinationSameAsSource: "Same as source folder",
       chooseDestination: "Choose Destination",
@@ -298,6 +314,9 @@ export const translations: Record<Language, TranslationSchema> = {
       modeLabel: "Group Files By",
       modeByType: "File Type (Images, Documents, Videos...)",
       modeByDate: "Modified Date (YYYY-MM)",
+      modeDirect: "Direct to Destination Folder (No Subfolders)",
+      directModeNeedsDestHint:
+        "Pick a Destination Folder above to move files directly without creating subfolders, or check \"Include files inside subfolders\" to flatten nested files into this folder.",
       includeSubfolders: "Include files inside subfolders",
       conflictLabel: "If a file name already exists",
       conflictRename: "Keep both by adding (1)",
@@ -347,8 +366,15 @@ export const translations: Record<Language, TranslationSchema> = {
       pickFolder: "Select Folder",
       pickFiles: "Select Files",
       dropHint: "Or drag and drop files or a folder here",
+      includeSubfolders: "Include files in subfolders",
+      expandedDropSummary: (scannedCount, inputCount) =>
+        `${scannedCount} ${scannedCount === 1 ? "file" : "files"} found across ${inputCount} selected items`,
       noFilesSelected:
-        "Select specific files or a folder to preview new file names.",
+        "Select specific files or a folder to preview new names.",
+      emptyFolderNoDirectFiles:
+        "No files found directly in this folder. Enable \"Include files in subfolders\" or choose another folder.",
+      emptyFolderEvenWithSubfolders:
+        "No renameable files found in this folder or its subfolders.",
       preserveExtension: "Protect file extensions (.pdf, .jpg, .docx)",
       autoResolveConflicts: "Number duplicate names automatically",
       rulesHeading: "Rename Mode",
@@ -411,10 +437,13 @@ export const translations: Record<Language, TranslationSchema> = {
       colNewName: "New Name",
       changedCount: (count) =>
         `${count} ${count === 1 ? "file" : "files"} will be renamed`,
+      skippedCountBadge: (count) =>
+        `${count} skipped (empty name)`,
       conflictWarning: (count) =>
         `${count} duplicate or invalid ${count === 1 ? "name" : "names"} — resolve before applying`,
       statusUnchanged: "Unchanged",
       statusReady: "Ready",
+      statusSkippedEmpty: "Skipped (empty name)",
       statusConflict: "Duplicate name",
       statusInvalid: "Invalid name",
       applyButton: "Rename Files",
@@ -443,24 +472,25 @@ export const translations: Record<Language, TranslationSchema> = {
       lock: "Lock",
       recoverAccess: "Use Recovery Key",
       changePassword: "Change Password",
-      removeFromList: "Remove or Delete Vault",
-      manageRemoveTitle: "Remove or Delete Vault",
+      removeFromList: "Unlink or Delete Vault",
+      manageRemoveTitle: "Unlink or Delete Vault",
       manageRemoveVerifyBody:
-        "Enter this vault's Password or PIN to verify ownership before removing or deleting it.",
+        "Enter this vault's Password or PIN to verify ownership before continuing.",
       verifyPasswordButton: "Verify Password",
       manageRemoveChooseBody:
-        "Password verified. Choose how you want to remove this vault:",
-      removeFromListChoice: "Remove from FileNest list",
+        "Password verified. Choose what you would like to do with this vault:",
+      removeFromListChoice: "Unlink from List (Keep Files Safe)",
       removeFromListDesc:
-        "Keeps the encrypted vault folder safely on disk so you can re-open it anytime.",
-      deleteVaultDiskChoice: "Delete vault permanently from disk",
+        "Removes this shortcut from FileNest only. Your encrypted vault folder stays untouched on disk and can be re-opened anytime.",
+      deleteVaultDiskChoice: "Delete Vault & All Files Permanently",
       deleteVaultDiskDesc:
-        "Permanently deletes this vault folder and all encrypted files inside it. Cannot be undone.",
+        "Permanently erases the vault folder and every encrypted file inside it from disk. This cannot be undone.",
       missingVaultRemoveBody:
-        "This vault folder is no longer present at its recorded path on disk. Remove this entry from your FileNest list?",
+        "This vault folder is no longer present at its recorded path on disk. Remove this shortcut from your FileNest list?",
       vaultRemovedFromListSuccess:
-        "Vault removed from list (encrypted folder kept safely on disk).",
-      vaultDeletedFromDiskSuccess: "Vault permanently deleted from disk.",
+        "Vault unlinked from list (your encrypted vault folder remains safe on disk).",
+      vaultDeletedFromDiskSuccess:
+        "Vault and all encrypted files inside it were permanently deleted from disk.",
       vaultNameLabel: "Vault Name",
       vaultNamePlaceholder: "e.g. Personal, Taxes, Work",
       vaultLocationLabel: "Vault Folder Location",
@@ -517,6 +547,7 @@ export const translations: Record<Language, TranslationSchema> = {
       exportSelectedCount: (count) =>
         count > 0 ? `Download / Export (${count})` : "Download / Export",
       exportFile: "Download / Export",
+      rowExportShort: "Export",
       previewFile: "Preview",
       deleteFile: "Delete",
       confirmDeleteFileTitle: "Delete File Permanently?",
@@ -540,6 +571,11 @@ export const translations: Record<Language, TranslationSchema> = {
       passwordChangedSuccess: "Vault password updated.",
       passwordMismatch: "Passwords do not match.",
       passwordTooShort: "Please enter at least 4 characters.",
+      errInvalidCredentials: "Incorrect password or Recovery Key.",
+      errVaultLocked: "Vault is locked. Please unlock it first.",
+      errNotAVault: "Selected folder does not contain a valid FileNest vault.",
+      errSaveKeyOutsideVault:
+        "Please save your Recovery Key outside the vault folder (for example in Documents or on a USB drive).",
     },
     settings: {
       title: "Settings",
@@ -616,6 +652,8 @@ export const translations: Record<Language, TranslationSchema> = {
         folderName
           ? `${count} file dipilih di ${folderName}`
           : `${count} file dipilih`,
+      expandedDropSummary: (scannedCount, inputCount) =>
+        `${scannedCount} file ditemukan dari ${inputCount} item terpilih`,
       destinationLabel: "Folder Tujuan",
       destinationSameAsSource: "Sama dengan folder asal",
       chooseDestination: "Pilih Tujuan",
@@ -623,6 +661,9 @@ export const translations: Record<Language, TranslationSchema> = {
       modeLabel: "Kelompokkan Berdasarkan",
       modeByType: "Jenis File (Gambar, Dokumen, Video...)",
       modeByDate: "Tanggal Diubah (YYYY-MM)",
+      modeDirect: "Langsung ke Folder Tujuan (Tanpa Subfolder)",
+      directModeNeedsDestHint:
+        "Pilih Folder Tujuan di atas untuk memindahkan file langsung tanpa membuat subfolder, atau centang \"Sertakan file di dalam subfolder\" untuk meratakan file dari dalam subfolder.",
       includeSubfolders: "Sertakan file di dalam subfolder",
       conflictLabel: "Jika nama file sudah ada",
       conflictRename: "Simpan keduanya dengan tambahan (1)",
@@ -666,8 +707,15 @@ export const translations: Record<Language, TranslationSchema> = {
       pickFolder: "Pilih Folder",
       pickFiles: "Pilih File Tertentu",
       dropHint: "Atau tarik dan lepas file atau folder ke sini",
+      includeSubfolders: "Sertakan file di dalam subfolder",
+      expandedDropSummary: (scannedCount, inputCount) =>
+        `${scannedCount} file ditemukan dari ${inputCount} item terpilih`,
       noFilesSelected:
         "Pilih file tertentu atau folder untuk melihat pratinjau nama baru.",
+      emptyFolderNoDirectFiles:
+        "Tidak ada file langsung di dalam folder ini. Aktifkan \"Sertakan file di dalam subfolder\" atau pilih folder lain.",
+      emptyFolderEvenWithSubfolders:
+        "Tidak ditemukan file yang dapat diganti namanya di folder ini maupun subfoldernya.",
       preserveExtension: "Lindungi ekstensi file (.pdf, .jpg, .docx)",
       autoResolveConflicts: "Beri nomor otomatis jika nama ganda",
       rulesHeading: "Mode Ganti Nama",
@@ -682,7 +730,7 @@ export const translations: Record<Language, TranslationSchema> = {
       tabAddCleanDesc:
         "Mempertahankan nama asli file sambil menambah teks di awal/akhir atau merapikan huruf dan spasi.",
       newBaseNameLabel: "Nama File Baru",
-      newBaseNamePlaceholder: "mis. Liburan atau Sanim",
+      newBaseNamePlaceholder: "masukkan nama baru",
       newNameAutoNumberHint:
         "1 file terpilih menjadi Nama.ext • Lebih dari 1 file otomatis diberi nomor Nama_001.ext, Nama_002.ext",
       findReplaceTitle: "Cari & Ganti",
@@ -729,10 +777,13 @@ export const translations: Record<Language, TranslationSchema> = {
       colOriginal: "Nama Asli",
       colNewName: "Nama Baru",
       changedCount: (count) => `${count} file akan diganti namanya`,
+      skippedCountBadge: (count) =>
+        `${count} dilewati (nama kosong)`,
       conflictWarning: (count) =>
         `${count} nama ganda atau tidak valid — selesaikan sebelum menerapkan`,
       statusUnchanged: "Tetap",
       statusReady: "Siap",
+      statusSkippedEmpty: "Dilewati (nama kosong)",
       statusConflict: "Nama ganda",
       statusInvalid: "Nama tidak valid",
       applyButton: "Ganti Nama File",
@@ -757,25 +808,25 @@ export const translations: Record<Language, TranslationSchema> = {
       lock: "Kunci",
       recoverAccess: "Gunakan Kunci Pemulihan",
       changePassword: "Ubah Kata Sandi",
-      removeFromList: "Hapus Brankas",
-      manageRemoveTitle: "Hapus Brankas",
+      removeFromList: "Lepas atau Hapus Brankas",
+      manageRemoveTitle: "Lepas atau Hapus Brankas",
       manageRemoveVerifyBody:
-        "Masukkan Kata Sandi atau PIN brankas ini untuk verifikasi kepemilikan sebelum menghapus.",
+        "Masukkan Kata Sandi atau PIN brankas ini untuk verifikasi kepemilikan sebelum melanjutkan.",
       verifyPasswordButton: "Verifikasi Kata Sandi",
       manageRemoveChooseBody:
-        "Kata sandi terverifikasi. Pilih tindakan penghapusan yang diinginkan:",
-      removeFromListChoice: "Hapus dari daftar FileNest",
+        "Kata sandi terverifikasi. Pilih tindakan yang ingin Anda lakukan:",
+      removeFromListChoice: "Lepas dari Daftar (File Tetap Aman)",
       removeFromListDesc:
-        "Folder brankas terenkripsi tetap tersimpan aman di komputer dan bisa dibuka lagi kapan saja.",
-      deleteVaultDiskChoice: "Hapus brankas permanen dari penyimpanan",
+        "Hanya melepas pintasan dari tampilan FileNest. Folder brankas terenkripsi di komputer/flashdisk tetap utuh dan bisa dibuka lagi kapan saja.",
+      deleteVaultDiskChoice: "Hapus Permanen Beserta Semua File",
       deleteVaultDiskDesc:
-        "Menghapus permanen folder brankas beserta seluruh file terenkripsi di dalamnya. Tidak dapat dibatalkan.",
+        "Menghapus permanen folder brankas beserta seluruh file terenkripsi di dalamnya dari penyimpanan. Tidak dapat dibatalkan.",
       missingVaultRemoveBody:
-        "Folder brankas ini sudah tidak ditemukan di lokasi penyimpanan. Hapus dari daftar FileNest?",
+        "Folder brankas ini sudah tidak ditemukan di lokasi penyimpanan. Lepas pintasan ini dari daftar FileNest?",
       vaultRemovedFromListSuccess:
-        "Brankas dihapus dari daftar (folder terenkripsi tetap aman di penyimpanan).",
+        "Pintasan brankas dilepas dari daftar (folder brankas terenkripsi tetap utuh dan aman di penyimpanan).",
       vaultDeletedFromDiskSuccess:
-        "Brankas berhasil dihapus permanen dari penyimpanan.",
+        "Brankas beserta seluruh file di dalamnya berhasil dihapus permanen dari penyimpanan.",
       vaultNameLabel: "Nama Brankas",
       vaultNamePlaceholder: "mis. Pribadi, Dokumen Kerja",
       vaultLocationLabel: "Lokasi Folder Brankas",
@@ -832,6 +883,7 @@ export const translations: Record<Language, TranslationSchema> = {
       exportSelectedCount: (count) =>
         count > 0 ? `Unduh / Keluarkan (${count})` : "Unduh / Keluarkan",
       exportFile: "Unduh / Keluarkan",
+      rowExportShort: "Unduh",
       previewFile: "Pratinjau",
       deleteFile: "Hapus",
       confirmDeleteFileTitle: "Hapus File Secara Permanen?",
@@ -855,6 +907,11 @@ export const translations: Record<Language, TranslationSchema> = {
       passwordChangedSuccess: "Kata sandi brankas berhasil diperbarui.",
       passwordMismatch: "Konfirmasi kata sandi tidak cocok.",
       passwordTooShort: "Masukkan minimal 4 karakter.",
+      errInvalidCredentials: "Kata sandi atau Kunci Pemulihan salah.",
+      errVaultLocked: "Brankas terkunci. Silakan buka kunci terlebih dahulu.",
+      errNotAVault: "Folder yang dipilih bukan brankas FileNest yang valid.",
+      errSaveKeyOutsideVault:
+        "Simpan Kunci Pemulihan di luar folder brankas (misalnya di folder Dokumen atau flashdisk).",
     },
     settings: {
       title: "Pengaturan",

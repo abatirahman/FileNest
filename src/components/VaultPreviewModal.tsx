@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { vaultPreviewBytes, vaultTouchActivity } from "../lib/api";
@@ -164,18 +165,20 @@ export function VaultPreviewModal({
     setPageNumber((prev) => Math.min(totalPages, Math.max(1, prev + delta)));
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={entry.originalName}
-      className="fixed inset-0 z-50 flex items-center justify-center p-5"
-      style={{ backgroundColor: "var(--modal-scrim)" }}
+      className="fn-modal-overlay"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="fn-modal-card w-full max-w-4xl max-h-[90vh] rounded-xl flex flex-col overflow-hidden shadow-2xl">
+      <div
+        className="fn-modal-card rounded-xl flex flex-col overflow-hidden shadow-2xl"
+        style={{ maxWidth: "896px" }}
+      >
         <header
           className="px-5 py-3.5 flex items-center justify-between gap-3 border-b"
           style={{ borderColor: "var(--border-color)" }}
@@ -283,6 +286,7 @@ export function VaultPreviewModal({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

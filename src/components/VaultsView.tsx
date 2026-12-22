@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
@@ -18,6 +19,7 @@ import {
   LockOpen,
   Plus,
   Trash2,
+  Unlink,
 } from "lucide-react";
 import {
   getDefaultVaultsDir,
@@ -72,6 +74,29 @@ type ModalState =
       verifiedPassword: string | null;
     }
   | { kind: "confirm_delete_entry"; entry: VaultEntry };
+
+function localizeVaultError(err: unknown, t: TranslationSchema): string {
+  const raw = String(err ?? "");
+  if (
+    raw.includes("ERR_AUTH_FAILED") ||
+    raw.includes("Incorrect password or Recovery Key")
+  ) {
+    return t.vaults.errInvalidCredentials;
+  }
+  if (raw.includes("Vault is locked")) {
+    return t.vaults.errVaultLocked;
+  }
+  if (raw.includes("does not contain a valid FileNest vault")) {
+    return t.vaults.errNotAVault;
+  }
+  if (raw.includes("save your Recovery Key outside the vault folder")) {
+    return t.vaults.errSaveKeyOutsideVault;
+  }
+  if (raw.includes("at least 4 characters")) {
+    return t.vaults.passwordTooShort;
+  }
+  return raw.replace(/^ERR_[A-Z0-9_]+:\s*/, "");
+}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -265,7 +290,7 @@ export function VaultsView({ t }: VaultsViewProps) {
         vaultName: res.vault.name,
       });
     } catch (err) {
-      setModalError(String(err));
+      setModalError(localizeVaultError(err, t));
     } finally {
       setBusy(false);
     }
@@ -282,7 +307,7 @@ export function VaultsView({ t }: VaultsViewProps) {
       resetModalInputs();
       setModal({ kind: "unlock", vault: summary });
     } catch (err) {
-      setBanner({ kind: "error", text: String(err) });
+      setBanner({ kind: "error", text: localizeVaultError(err, t) });
     } finally {
       setBusy(false);
     }
@@ -301,7 +326,7 @@ export function VaultsView({ t }: VaultsViewProps) {
       setSelectedEntryIds(new Set());
       await refreshVaults();
     } catch (err) {
-      setModalError(String(err));
+      setModalError(localizeVaultError(err, t));
     } finally {
       setBusy(false);
     }
@@ -336,7 +361,7 @@ export function VaultsView({ t }: VaultsViewProps) {
         text: t.vaults.passwordChangedSuccess,
       });
     } catch (err) {
-      setModalError(String(err));
+      setModalError(localizeVaultError(err, t));
     } finally {
       setBusy(false);
     }
@@ -368,7 +393,7 @@ export function VaultsView({ t }: VaultsViewProps) {
         text: t.vaults.passwordChangedSuccess,
       });
     } catch (err) {
-      setModalError(String(err));
+      setModalError(localizeVaultError(err, t));
     } finally {
       setBusy(false);
     }
@@ -389,7 +414,7 @@ export function VaultsView({ t }: VaultsViewProps) {
         verifiedPassword: verified,
       });
     } catch (err) {
-      setModalError(String(err));
+      setModalError(localizeVaultError(err, t));
     } finally {
       setBusy(false);
     }
@@ -414,7 +439,7 @@ export function VaultsView({ t }: VaultsViewProps) {
         text: t.vaults.vaultRemovedFromListSuccess,
       });
     } catch (err) {
-      setModalError(String(err));
+      setModalError(localizeVaultError(err, t));
     } finally {
       setBusy(false);
     }
@@ -441,7 +466,7 @@ export function VaultsView({ t }: VaultsViewProps) {
         text: t.vaults.vaultDeletedFromDiskSuccess,
       });
     } catch (err) {
-      setModalError(String(err));
+      setModalError(localizeVaultError(err, t));
     } finally {
       setBusy(false);
     }
@@ -494,7 +519,7 @@ export function VaultsView({ t }: VaultsViewProps) {
         });
       }
     } catch (err) {
-      setBanner({ kind: "error", text: String(err) });
+      setBanner({ kind: "error", text: localizeVaultError(err, t) });
     } finally {
       setBusy(false);
     }
@@ -531,7 +556,7 @@ export function VaultsView({ t }: VaultsViewProps) {
     try {
       await vaultOpenExternal(activeDetail.vault.id, entry.id);
     } catch (err) {
-      setBanner({ kind: "error", text: String(err) });
+      setBanner({ kind: "error", text: localizeVaultError(err, t) });
     } finally {
       setBusy(false);
     }
@@ -550,7 +575,7 @@ export function VaultsView({ t }: VaultsViewProps) {
         text: t.vaults.filesExportedSuccess(count),
       });
     } catch (err) {
-      setBanner({ kind: "error", text: String(err) });
+      setBanner({ kind: "error", text: localizeVaultError(err, t) });
     } finally {
       setBusy(false);
     }
@@ -576,7 +601,7 @@ export function VaultsView({ t }: VaultsViewProps) {
         text: t.vaults.fileDeletedSuccess,
       });
     } catch (err) {
-      setModalError(String(err));
+      setModalError(localizeVaultError(err, t));
     } finally {
       setBusy(false);
     }
@@ -589,6 +614,847 @@ export function VaultsView({ t }: VaultsViewProps) {
       else next.add(id);
       return next;
     });
+  };
+
+  const renderModalPortal = () => {
+    if (typeof document === "undefined" || modal.kind === "none") return null;
+
+    if (modal.kind === "create") {
+      return createPortal(
+        <div role="dialog" aria-modal="true" className="fn-modal-overlay">
+          <form
+            onSubmit={handleCreateSubmit}
+            className="fn-modal-card rounded-xl p-6 flex flex-col gap-4 shadow-2xl"
+          >
+            <h3 className="text-[17px] font-semibold m-0">
+              {t.vaults.createVault}
+            </h3>
+
+            {modalError && (
+              <div
+                className="px-3.5 py-2.5 rounded-lg text-[13.5px]"
+                style={{
+                  backgroundColor: "var(--status-danger-bg)",
+                  color: "var(--status-danger)",
+                }}
+              >
+                {modalError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-[13.5px] font-medium mb-1">
+                {t.vaults.vaultNameLabel}
+              </label>
+              <input
+                type="text"
+                required
+                autoFocus
+                className="fn-input"
+                placeholder={t.vaults.vaultNamePlaceholder}
+                value={createName}
+                onChange={(e) => setCreateName(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[13.5px] font-medium mb-1">
+                {t.vaults.vaultLocationLabel}
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  required
+                  readOnly
+                  className="fn-input flex-1 min-w-0"
+                  value={createLocation}
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const folder = await pickSingleFolder();
+                    if (folder) setCreateLocation(folder);
+                  }}
+                  className="fn-btn fn-btn-secondary shrink-0"
+                >
+                  {t.vaults.chooseLocation}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[13.5px] font-medium mb-1">
+                {t.vaults.passwordLabel}
+              </label>
+              <input
+                type="password"
+                required
+                className="fn-input"
+                placeholder={t.vaults.passwordPlaceholder}
+                value={createPassword}
+                onChange={(e) => setCreatePassword(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[13.5px] font-medium mb-1">
+                {t.vaults.confirmPasswordLabel}
+              </label>
+              <input
+                type="password"
+                required
+                className="fn-input"
+                placeholder={t.vaults.passwordPlaceholder}
+                value={createConfirm}
+                onChange={(e) => setCreateConfirm(e.target.value)}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setModal({ kind: "none" })}
+                className="fn-btn fn-btn-secondary"
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="fn-btn fn-btn-primary"
+              >
+                {t.vaults.createVault}
+              </button>
+            </div>
+          </form>
+        </div>,
+        document.body
+      );
+    }
+
+    if (modal.kind === "recovery_display") {
+      return createPortal(
+        <div role="dialog" aria-modal="true" className="fn-modal-overlay">
+          <div className="fn-modal-card rounded-xl p-5 flex flex-col gap-3.5 shadow-2xl">
+            <div>
+              <h3 className="text-[17px] font-semibold m-0">
+                {t.vaults.recoveryKeyTitle}
+              </h3>
+              <p
+                className="mt-1 mb-0 text-[13.5px]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {t.vaults.recoveryKeySubtitle}
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <div
+                className="p-3 rounded-lg flex items-start gap-2.5"
+                style={{
+                  backgroundColor: "var(--status-success-bg)",
+                  border: "1px solid var(--border-color)",
+                }}
+              >
+                <LockOpen
+                  className="w-4 h-4 mt-0.5 shrink-0"
+                  style={{ color: "var(--status-success)" }}
+                />
+                <div className="text-[13px] leading-snug">
+                  <div
+                    className="font-semibold"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    {t.vaults.recoveryDailyTitle}
+                  </div>
+                  <div
+                    className="mt-0.5"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {t.vaults.recoveryDailyBody}
+                  </div>
+                </div>
+              </div>
+
+              <div
+                className="p-3 rounded-lg flex items-start gap-2.5"
+                style={{
+                  backgroundColor: "var(--status-warning-bg)",
+                  border: "1px solid var(--border-color)",
+                }}
+              >
+                <KeyRound
+                  className="w-4 h-4 mt-0.5 shrink-0"
+                  style={{ color: "var(--status-warning)" }}
+                />
+                <div className="text-[13px] leading-snug">
+                  <div
+                    className="font-semibold"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    {t.vaults.recoverySpareTitle}
+                  </div>
+                  <div
+                    className="mt-0.5"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {t.vaults.recoverySpareBody}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {modalError && (
+              <div
+                className="px-3.5 py-2.5 rounded-lg text-[13.5px]"
+                style={{
+                  backgroundColor: "var(--status-danger-bg)",
+                  color: "var(--status-danger)",
+                }}
+              >
+                {modalError}
+              </div>
+            )}
+
+            <div
+              className="p-3.5 rounded-lg font-mono text-[14.5px] tracking-wider select-all break-all text-center"
+              style={{
+                backgroundColor: "var(--bg-input)",
+                color: "var(--text-primary)",
+                border: "1px solid var(--border-color)",
+              }}
+            >
+              {modal.recoveryKey}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={async () => {
+                  setModalError(null);
+                  await navigator.clipboard.writeText(modal.recoveryKey);
+                  setCopiedKey(true);
+                }}
+                className="fn-btn fn-btn-secondary"
+              >
+                {copiedKey ? (
+                  <>
+                    <Check className="w-4 h-4" />
+                    <span>{t.common.copied}</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4" />
+                    <span>{t.common.copy}</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setModalError(null);
+                  setBusy(true);
+                  try {
+                    const safeSlug =
+                      modal.vaultName
+                        .trim()
+                        .replace(/[^a-zA-Z0-9_-]+/g, "-")
+                        .replace(/^-+|-+$/g, "") || "Vault";
+                    const defaultFileName = `FileNest-Recovery-Key-${safeSlug}.txt`;
+                    const today = new Date().toISOString().slice(0, 10);
+                    const content = t.vaults.recoveryTxtContent(
+                      modal.vaultName,
+                      modal.recoveryKey,
+                      today
+                    );
+                    const saved = await saveRecoveryKeyTxt(
+                      defaultFileName,
+                      content
+                    );
+                    if (saved) {
+                      setSavedTxtKey(true);
+                    }
+                  } catch (err) {
+                    setModalError(localizeVaultError(err, t));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="fn-btn fn-btn-secondary"
+              >
+                {savedTxtKey ? (
+                  <>
+                    <Check className="w-4 h-4" />
+                    <span>{t.vaults.savedRecoveryTxt}</span>
+                  </>
+                ) : (
+                  <>
+                    <Download className="w-4 h-4" />
+                    <span>{t.vaults.saveRecoveryTxt}</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <label className="inline-flex items-start gap-2.5 cursor-pointer pt-0.5">
+              <input
+                type="checkbox"
+                checked={savedKeyConfirmed}
+                onChange={(e) => setSavedKeyConfirmed(e.target.checked)}
+                className="w-4 h-4 mt-1 rounded accent-[var(--accent)] shrink-0"
+              />
+              <span
+                className="text-[13.5px]"
+                style={{ color: "var(--text-primary)" }}
+              >
+                {t.vaults.recoveryKeyConfirm}
+              </span>
+            </label>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                disabled={!savedKeyConfirmed || busy}
+                onClick={async () => {
+                  const targetVaultId = modal.vaultId;
+                  setModal({ kind: "none" });
+                  setModalError(null);
+                  setSavedKeyConfirmed(false);
+                  setCopiedKey(false);
+                  setSavedTxtKey(false);
+                  const detail = await vaultGetDetail(targetVaultId);
+                  setActiveDetail(detail);
+                }}
+                className="fn-btn fn-btn-primary"
+              >
+                {t.vaults.recoveryKeyContinue}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      );
+    }
+
+    if (modal.kind === "unlock") {
+      return createPortal(
+        <div role="dialog" aria-modal="true" className="fn-modal-overlay">
+          <form
+            onSubmit={handleUnlockSubmit}
+            className="fn-modal-card rounded-xl p-6 flex flex-col gap-4 shadow-2xl"
+          >
+            <h3 className="text-[17px] font-semibold m-0 break-words">
+              {t.vaults.unlock} — {modal.vault.name}
+            </h3>
+
+            {modalError && (
+              <div
+                className="px-3.5 py-2.5 rounded-lg text-[13.5px]"
+                style={{
+                  backgroundColor: "var(--status-danger-bg)",
+                  color: "var(--status-danger)",
+                }}
+              >
+                {modalError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-[13.5px] font-medium mb-1">
+                {t.vaults.passwordLabel}
+              </label>
+              <input
+                type="password"
+                required
+                autoFocus
+                className="fn-input"
+                placeholder={t.vaults.passwordPlaceholder}
+                value={inputPassword}
+                onChange={(e) => setInputPassword(e.target.value)}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const v = modal.vault;
+                  resetModalInputs();
+                  setModal({ kind: "recover", vault: v });
+                }}
+                className="fn-btn fn-btn-ghost px-2"
+              >
+                {t.vaults.recoverAccess}
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModal({ kind: "none" })}
+                  className="fn-btn fn-btn-secondary"
+                >
+                  {t.common.cancel}
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="fn-btn fn-btn-primary"
+                >
+                  {t.vaults.unlock}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>,
+        document.body
+      );
+    }
+
+    if (modal.kind === "recover") {
+      return createPortal(
+        <div role="dialog" aria-modal="true" className="fn-modal-overlay">
+          <form
+            onSubmit={handleRecoverSubmit}
+            className="fn-modal-card rounded-xl p-6 flex flex-col gap-4 shadow-2xl"
+          >
+            <h3 className="text-[17px] font-semibold m-0 break-words">
+              {t.vaults.recoverAccess} — {modal.vault.name}
+            </h3>
+
+            {modalError && (
+              <div
+                className="px-3.5 py-2.5 rounded-lg text-[13.5px]"
+                style={{
+                  backgroundColor: "var(--status-danger-bg)",
+                  color: "var(--status-danger)",
+                }}
+              >
+                {modalError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-[13.5px] font-medium mb-1">
+                {t.vaults.recoveryKeyInputLabel}
+              </label>
+              <input
+                type="text"
+                required
+                autoFocus
+                className="fn-input font-mono"
+                placeholder={t.vaults.recoveryKeyPlaceholder}
+                value={inputRecoveryKey}
+                onChange={(e) => setInputRecoveryKey(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[13.5px] font-medium mb-1">
+                {t.vaults.newPasswordLabel}
+              </label>
+              <input
+                type="password"
+                required
+                className="fn-input"
+                placeholder={t.vaults.passwordPlaceholder}
+                value={inputNewPassword}
+                onChange={(e) => setInputNewPassword(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[13.5px] font-medium mb-1">
+                {t.vaults.confirmPasswordLabel}
+              </label>
+              <input
+                type="password"
+                required
+                className="fn-input"
+                placeholder={t.vaults.passwordPlaceholder}
+                value={inputConfirmPassword}
+                onChange={(e) => setInputConfirmPassword(e.target.value)}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setModal({ kind: "none" })}
+                className="fn-btn fn-btn-secondary"
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="fn-btn fn-btn-primary"
+              >
+                {t.vaults.unlock}
+              </button>
+            </div>
+          </form>
+        </div>,
+        document.body
+      );
+    }
+
+    if (modal.kind === "change_password") {
+      return createPortal(
+        <div role="dialog" aria-modal="true" className="fn-modal-overlay">
+          <form
+            onSubmit={handleChangePasswordSubmit}
+            className="fn-modal-card rounded-xl p-6 flex flex-col gap-4 shadow-2xl"
+          >
+            <h3 className="text-[17px] font-semibold m-0 break-words">
+              {t.vaults.changePassword} — {modal.vault.name}
+            </h3>
+
+            {modalError && (
+              <div
+                className="px-3.5 py-2.5 rounded-lg text-[13.5px]"
+                style={{
+                  backgroundColor: "var(--status-danger-bg)",
+                  color: "var(--status-danger)",
+                }}
+              >
+                {modalError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-[13.5px] font-medium mb-1">
+                {t.vaults.currentPasswordLabel}
+              </label>
+              <input
+                type="password"
+                required
+                autoFocus
+                className="fn-input"
+                value={inputPassword}
+                onChange={(e) => setInputPassword(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[13.5px] font-medium mb-1">
+                {t.vaults.newPasswordLabel}
+              </label>
+              <input
+                type="password"
+                required
+                className="fn-input"
+                value={inputNewPassword}
+                onChange={(e) => setInputNewPassword(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[13.5px] font-medium mb-1">
+                {t.vaults.confirmPasswordLabel}
+              </label>
+              <input
+                type="password"
+                required
+                className="fn-input"
+                value={inputConfirmPassword}
+                onChange={(e) => setInputConfirmPassword(e.target.value)}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setModal({ kind: "none" })}
+                className="fn-btn fn-btn-secondary"
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="fn-btn fn-btn-primary"
+              >
+                {t.common.apply}
+              </button>
+            </div>
+          </form>
+        </div>,
+        document.body
+      );
+    }
+
+    if (modal.kind === "manage_remove") {
+      return createPortal(
+        <div role="dialog" aria-modal="true" className="fn-modal-overlay">
+          {modal.vault.missingOnDisk ? (
+            <div className="fn-modal-card rounded-xl p-6 flex flex-col gap-4 shadow-2xl">
+              <h3 className="text-[17px] font-semibold m-0 break-words">
+                {t.vaults.manageRemoveTitle} — {modal.vault.name}
+              </h3>
+              <p
+                className="m-0 text-[14px]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {t.vaults.missingVaultRemoveBody}
+              </p>
+              {modalError && (
+                <div
+                  className="px-3.5 py-2.5 rounded-lg text-[13.5px]"
+                  style={{
+                    backgroundColor: "var(--status-danger-bg)",
+                    color: "var(--status-danger)",
+                  }}
+                >
+                  {modalError}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setModal({ kind: "none" })}
+                  className="fn-btn fn-btn-secondary"
+                >
+                  {t.common.cancel}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleRemoveVaultFromList()}
+                  className="fn-btn fn-btn-primary"
+                >
+                  <Unlink className="w-4 h-4" />
+                  <span>{t.vaults.removeFromListChoice}</span>
+                </button>
+              </div>
+            </div>
+          ) : modal.verifiedPassword === null ? (
+            <form
+              onSubmit={handleVerifyRemovePassword}
+              className="fn-modal-card rounded-xl p-6 flex flex-col gap-4 shadow-2xl"
+            >
+              <h3 className="text-[17px] font-semibold m-0 break-words">
+                {t.vaults.manageRemoveTitle} — {modal.vault.name}
+              </h3>
+
+              <p
+                className="m-0 text-[14px]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {t.vaults.manageRemoveVerifyBody}
+              </p>
+
+              {modalError && (
+                <div
+                  className="px-3.5 py-2.5 rounded-lg text-[13.5px]"
+                  style={{
+                    backgroundColor: "var(--status-danger-bg)",
+                    color: "var(--status-danger)",
+                  }}
+                >
+                  {modalError}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[13.5px] font-medium mb-1">
+                  {t.vaults.passwordLabel}
+                </label>
+                <input
+                  type="password"
+                  required
+                  autoFocus
+                  className="fn-input"
+                  placeholder={t.vaults.passwordPlaceholder}
+                  value={inputPassword}
+                  onChange={(e) => setInputPassword(e.target.value)}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setModal({ kind: "none" })}
+                  className="fn-btn fn-btn-secondary"
+                >
+                  {t.common.cancel}
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="fn-btn fn-btn-primary"
+                >
+                  {t.vaults.verifyPasswordButton}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="fn-modal-card rounded-xl p-5 flex flex-col gap-4 shadow-2xl">
+              <h3 className="text-[17px] font-semibold m-0 break-words">
+                {t.vaults.manageRemoveTitle} — {modal.vault.name}
+              </h3>
+
+              <p
+                className="m-0 text-[13.5px]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {t.vaults.manageRemoveChooseBody}
+              </p>
+
+              {modalError && (
+                <div
+                  className="px-3.5 py-2.5 rounded-lg text-[13.5px]"
+                  style={{
+                    backgroundColor: "var(--status-danger-bg)",
+                    color: "var(--status-danger)",
+                  }}
+                >
+                  {modalError}
+                </div>
+              )}
+
+              <div className="flex flex-col gap-3">
+                {/* Safe Option: Unlink from List (Keep Files Safe) */}
+                <div
+                  className="p-3.5 rounded-lg flex flex-col gap-2.5"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    border: "1px solid var(--border-color)",
+                  }}
+                >
+                  <div className="text-[13.5px] leading-snug">
+                    <div className="font-semibold">
+                      {t.vaults.removeFromListChoice}
+                    </div>
+                    <div
+                      className="mt-0.5"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      {t.vaults.removeFromListDesc}
+                    </div>
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleRemoveVaultFromList()}
+                      className="fn-btn fn-btn-secondary w-full sm:w-auto whitespace-normal text-left py-2"
+                    >
+                      <Unlink className="w-4 h-4 shrink-0" />
+                      <span>{t.vaults.removeFromListChoice}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Destructive Option: Delete Vault & All Files Permanently */}
+                <div
+                  className="p-3.5 rounded-lg flex flex-col gap-2.5"
+                  style={{
+                    backgroundColor: "var(--status-danger-bg)",
+                    border: "1px solid var(--status-danger)",
+                  }}
+                >
+                  <div className="text-[13.5px] leading-snug">
+                    <div
+                      className="font-semibold"
+                      style={{ color: "var(--status-danger)" }}
+                    >
+                      {t.vaults.deleteVaultDiskChoice}
+                    </div>
+                    <div
+                      className="mt-0.5"
+                      style={{ color: "var(--text-primary)" }}
+                    >
+                      {t.vaults.deleteVaultDiskDesc}
+                    </div>
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleDeleteVaultFromDisk()}
+                      className="fn-btn fn-btn-danger w-full sm:w-auto whitespace-normal text-left py-2"
+                    >
+                      <Trash2 className="w-4 h-4 shrink-0" />
+                      <span>{t.vaults.deleteVaultDiskChoice}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setModal({ kind: "none" })}
+                  className="fn-btn fn-btn-secondary"
+                >
+                  {t.common.cancel}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>,
+        document.body
+      );
+    }
+
+    if (modal.kind === "confirm_delete_entry") {
+      return createPortal(
+        <div role="dialog" aria-modal="true" className="fn-modal-overlay">
+          <div className="fn-modal-card rounded-xl p-6 flex flex-col gap-4 shadow-2xl">
+            <h3 className="text-[17px] font-semibold m-0">
+              {t.vaults.confirmDeleteFileTitle}
+            </h3>
+
+            <p
+              className="m-0 text-[14px] break-words"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {t.vaults.confirmDeleteFileBody(modal.entry.originalName)}
+            </p>
+
+            {modalError && (
+              <div
+                className="px-3.5 py-2.5 rounded-lg text-[13.5px]"
+                style={{
+                  backgroundColor: "var(--status-danger-bg)",
+                  color: "var(--status-danger)",
+                }}
+              >
+                {modalError}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setModal({ kind: "none" })}
+                className="fn-btn fn-btn-secondary"
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleConfirmDeleteEntry()}
+                className="fn-btn fn-btn-danger"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>{t.common.deletePermanently}</span>
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      );
+    }
+
+    return null;
   };
 
   return (
@@ -606,7 +1472,7 @@ export function VaultsView({ t }: VaultsViewProps) {
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={handleOpenExistingFolder}
@@ -629,14 +1495,14 @@ export function VaultsView({ t }: VaultsViewProps) {
         </header>
       ) : (
         <header className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-3 min-w-0">
+          <div className="flex items-start gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => {
                 setActiveDetail(null);
                 setSelectedEntryIds(new Set());
               }}
-              className="fn-btn fn-btn-secondary px-3"
+              className="fn-btn fn-btn-secondary px-3 shrink-0"
               aria-label="Back"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -647,7 +1513,7 @@ export function VaultsView({ t }: VaultsViewProps) {
                   {activeDetail.vault.name}
                 </h2>
                 <span
-                  className="px-2.5 py-0.5 rounded-md text-[12.5px] font-medium"
+                  className="px-2.5 py-0.5 rounded-md text-[12.5px] font-medium shrink-0"
                   style={{
                     backgroundColor: "var(--status-success-bg)",
                     color: "var(--status-success)",
@@ -666,7 +1532,7 @@ export function VaultsView({ t }: VaultsViewProps) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={() => {
@@ -741,15 +1607,15 @@ export function VaultsView({ t }: VaultsViewProps) {
             </p>
           </section>
         ) : (
-          <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <section className="fn-vault-grid">
             {vaults.map((vault) => (
               <div
                 key={vault.id}
-                className="p-5 rounded-xl flex flex-col justify-between gap-4"
+                className="p-5 rounded-xl flex flex-col justify-between gap-4 min-w-0 overflow-hidden"
                 style={{ backgroundColor: "var(--bg-surface)" }}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
+                <div className="flex items-start justify-between gap-3 min-w-0">
+                  <div className="min-w-0 flex-1">
                     <h3 className="text-[16px] font-semibold m-0 truncate">
                       {vault.name}
                     </h3>
@@ -780,7 +1646,14 @@ export function VaultsView({ t }: VaultsViewProps) {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <div className="flex items-center gap-2">
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      gap: "8px",
+                    }}
+                  >
                     {vault.unlocked ? (
                       <>
                         <button
@@ -830,7 +1703,7 @@ export function VaultsView({ t }: VaultsViewProps) {
                     )}
                   </div>
 
-                  {/* Password-Protected Vault Removal / Permanent Deletion Modal Trigger */}
+                  {/* Password-Protected Vault Unlink / Permanent Deletion Modal Trigger */}
                   <button
                     type="button"
                     disabled={busy}
@@ -842,7 +1715,7 @@ export function VaultsView({ t }: VaultsViewProps) {
                         verifiedPassword: vault.missingOnDisk ? "" : null,
                       });
                     }}
-                    className="fn-btn fn-btn-ghost px-2.5"
+                    className="fn-btn fn-btn-ghost px-2.5 shrink-0"
                     title={t.vaults.removeFromList}
                     aria-label={t.vaults.removeFromList}
                   >
@@ -947,7 +1820,7 @@ export function VaultsView({ t }: VaultsViewProps) {
                           backgroundColor: "var(--bg-elevated)",
                         }}
                       >
-                        <th className="py-2.5 px-4 w-10">
+                        <th className="py-2.5 px-3.5 w-10">
                           <input
                             type="checkbox"
                             aria-label={t.common.selectAll}
@@ -970,16 +1843,16 @@ export function VaultsView({ t }: VaultsViewProps) {
                             className="w-4 h-4 rounded accent-[var(--accent)] cursor-pointer"
                           />
                         </th>
-                        <th className="py-2.5 px-4 font-medium">
+                        <th className="py-2.5 px-3 font-medium">
                           {t.vaults.colName}
                         </th>
-                        <th className="py-2.5 px-4 font-medium whitespace-nowrap">
+                        <th className="py-2.5 px-3 font-medium whitespace-nowrap">
                           {t.vaults.colSize}
                         </th>
-                        <th className="py-2.5 px-4 font-medium whitespace-nowrap">
+                        <th className="py-2.5 px-3 font-medium whitespace-nowrap hidden min-[900px]:table-cell">
                           {t.vaults.colAdded}
                         </th>
-                        <th className="py-2.5 px-4 font-medium text-right whitespace-nowrap">
+                        <th className="py-2.5 px-3.5 font-medium text-right whitespace-nowrap">
                           {t.vaults.colActions}
                         </th>
                       </tr>
@@ -995,7 +1868,7 @@ export function VaultsView({ t }: VaultsViewProps) {
                             style={{ borderColor: "var(--border-color)" }}
                           >
                             <td
-                              className="py-2.5 px-4"
+                              className="py-2.5 px-3.5"
                               onClick={(e) => e.stopPropagation()}
                               onDoubleClick={(e) => e.stopPropagation()}
                             >
@@ -1008,25 +1881,25 @@ export function VaultsView({ t }: VaultsViewProps) {
                               />
                             </td>
                             <td
-                              className="py-2.5 px-4 font-medium truncate max-w-[240px]"
+                              className="py-2.5 px-3 font-medium min-w-0 max-w-[175px] sm:max-w-[230px] lg:max-w-[340px] truncate"
                               title={entry.originalName}
                             >
                               {entry.originalName}
                             </td>
                             <td
-                              className="py-2.5 px-4 whitespace-nowrap tabular-nums"
+                              className="py-2.5 px-3 whitespace-nowrap tabular-nums"
                               style={{ color: "var(--text-secondary)" }}
                             >
                               {formatBytes(entry.sizeBytes)}
                             </td>
                             <td
-                              className="py-2.5 px-4 whitespace-nowrap tabular-nums"
+                              className="py-2.5 px-3 whitespace-nowrap tabular-nums hidden min-[900px]:table-cell"
                               style={{ color: "var(--text-muted)" }}
                             >
                               {formatDateShort(entry.addedAt)}
                             </td>
                             <td
-                              className="py-2 px-4 text-right whitespace-nowrap"
+                              className="py-2 px-3.5 text-right whitespace-nowrap"
                               onDoubleClick={(e) => e.stopPropagation()}
                             >
                               <div className="inline-flex items-center gap-1.5">
@@ -1034,12 +1907,12 @@ export function VaultsView({ t }: VaultsViewProps) {
                                   type="button"
                                   disabled={busy}
                                   onClick={() => void handleOpenEntry(entry)}
-                                  className="fn-btn fn-btn-secondary min-h-[34px] px-2.5 text-[13px]"
+                                  className="fn-btn fn-btn-secondary min-h-[34px] px-2.5 text-[13px] shrink-0 whitespace-nowrap"
                                 >
                                   {inAppPreview ? (
-                                    <Eye className="w-3.5 h-3.5" />
+                                    <Eye className="w-3.5 h-3.5 shrink-0" />
                                   ) : (
-                                    <ExternalLink className="w-3.5 h-3.5" />
+                                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                                   )}
                                   <span>{t.vaults.openFile}</span>
                                 </button>
@@ -1049,10 +1922,11 @@ export function VaultsView({ t }: VaultsViewProps) {
                                   onClick={() =>
                                     void handleExportEntries([entry.id])
                                   }
-                                  className="fn-btn fn-btn-secondary min-h-[34px] px-2.5 text-[13px]"
+                                  title={t.vaults.exportFile}
+                                  className="fn-btn fn-btn-secondary min-h-[34px] px-2.5 text-[13px] shrink-0 whitespace-nowrap"
                                 >
-                                  <Download className="w-3.5 h-3.5" />
-                                  <span>{t.vaults.exportFile}</span>
+                                  <Download className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{t.vaults.rowExportShort}</span>
                                 </button>
                                 <button
                                   type="button"
@@ -1064,11 +1938,11 @@ export function VaultsView({ t }: VaultsViewProps) {
                                       entry,
                                     });
                                   }}
-                                  className="fn-btn fn-btn-ghost min-h-[34px] px-2"
+                                  className="fn-btn fn-btn-ghost min-h-[34px] px-2 shrink-0 whitespace-nowrap"
                                   title={t.vaults.deleteFile}
                                   aria-label={t.vaults.deleteFile}
                                 >
-                                  <Trash2 className="w-4 h-4" />
+                                  <Trash2 className="w-4 h-4 shrink-0" />
                                 </button>
                               </div>
                             </td>
@@ -1084,860 +1958,8 @@ export function VaultsView({ t }: VaultsViewProps) {
         </>
       )}
 
-      {/* Solid Opaque Create Vault Modal */}
-      {modal.kind === "create" && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-40 flex items-center justify-center p-4"
-          style={{ backgroundColor: "var(--modal-scrim)" }}
-        >
-          <form
-            onSubmit={handleCreateSubmit}
-            className="fn-modal-card w-full max-w-md rounded-xl p-6 flex flex-col gap-4 shadow-2xl"
-          >
-            <h3 className="text-[17px] font-semibold m-0">
-              {t.vaults.createVault}
-            </h3>
-
-            {modalError && (
-              <div
-                className="px-3.5 py-2.5 rounded-lg text-[13.5px]"
-                style={{
-                  backgroundColor: "var(--status-danger-bg)",
-                  color: "var(--status-danger)",
-                }}
-              >
-                {modalError}
-              </div>
-            )}
-
-            <div>
-              <label className="block text-[13.5px] font-medium mb-1">
-                {t.vaults.vaultNameLabel}
-              </label>
-              <input
-                type="text"
-                required
-                autoFocus
-                className="fn-input"
-                placeholder={t.vaults.vaultNamePlaceholder}
-                value={createName}
-                onChange={(e) => setCreateName(e.target.value)}
-              />
-            </div>
-
-            <div>
-              <label className="block text-[13.5px] font-medium mb-1">
-                {t.vaults.vaultLocationLabel}
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  required
-                  readOnly
-                  className="fn-input flex-1 min-w-0"
-                  value={createLocation}
-                />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const folder = await pickSingleFolder();
-                    if (folder) setCreateLocation(folder);
-                  }}
-                  className="fn-btn fn-btn-secondary shrink-0"
-                >
-                  {t.vaults.chooseLocation}
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[13.5px] font-medium mb-1">
-                {t.vaults.passwordLabel}
-              </label>
-              <input
-                type="password"
-                required
-                className="fn-input"
-                placeholder={t.vaults.passwordPlaceholder}
-                value={createPassword}
-                onChange={(e) => setCreatePassword(e.target.value)}
-              />
-            </div>
-
-            <div>
-              <label className="block text-[13.5px] font-medium mb-1">
-                {t.vaults.confirmPasswordLabel}
-              </label>
-              <input
-                type="password"
-                required
-                className="fn-input"
-                placeholder={t.vaults.passwordPlaceholder}
-                value={createConfirm}
-                onChange={(e) => setCreateConfirm(e.target.value)}
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setModal({ kind: "none" })}
-                className="fn-btn fn-btn-secondary"
-              >
-                {t.common.cancel}
-              </button>
-              <button
-                type="submit"
-                disabled={busy}
-                className="fn-btn fn-btn-primary"
-              >
-                {t.vaults.createVault}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* One-Time Recovery Key Display Modal */}
-      {modal.kind === "recovery_display" && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-40 flex items-center justify-center p-4"
-          style={{ backgroundColor: "var(--modal-scrim)" }}
-        >
-          <div className="fn-modal-card w-full max-w-xl rounded-xl p-6 flex flex-col gap-4 shadow-2xl">
-            <div>
-              <h3 className="text-[18px] font-semibold m-0">
-                {t.vaults.recoveryKeyTitle}
-              </h3>
-              <p
-                className="mt-1 mb-0 text-[14px]"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                {t.vaults.recoveryKeySubtitle}
-              </p>
-            </div>
-
-            {/* Crystal-Clear Everyday Explanation: Daily Password/PIN vs Offline Spare Key */}
-            <div className="flex flex-col gap-2.5">
-              <div
-                className="p-3.5 rounded-lg flex items-start gap-3"
-                style={{
-                  backgroundColor: "var(--status-success-bg)",
-                  border: "1px solid var(--border-color)",
-                }}
-              >
-                <LockOpen
-                  className="w-4 h-4 mt-0.5 shrink-0"
-                  style={{ color: "var(--status-success)" }}
-                />
-                <div className="text-[13.5px] leading-snug">
-                  <div
-                    className="font-semibold"
-                    style={{ color: "var(--text-primary)" }}
-                  >
-                    {t.vaults.recoveryDailyTitle}
-                  </div>
-                  <div
-                    className="mt-0.5"
-                    style={{ color: "var(--text-secondary)" }}
-                  >
-                    {t.vaults.recoveryDailyBody}
-                  </div>
-                </div>
-              </div>
-
-              <div
-                className="p-3.5 rounded-lg flex items-start gap-3"
-                style={{
-                  backgroundColor: "var(--status-warning-bg)",
-                  border: "1px solid var(--border-color)",
-                }}
-              >
-                <KeyRound
-                  className="w-4 h-4 mt-0.5 shrink-0"
-                  style={{ color: "var(--status-warning)" }}
-                />
-                <div className="text-[13.5px] leading-snug">
-                  <div
-                    className="font-semibold"
-                    style={{ color: "var(--text-primary)" }}
-                  >
-                    {t.vaults.recoverySpareTitle}
-                  </div>
-                  <div
-                    className="mt-0.5"
-                    style={{ color: "var(--text-secondary)" }}
-                  >
-                    {t.vaults.recoverySpareBody}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {modalError && (
-              <div
-                className="px-3.5 py-2.5 rounded-lg text-[13.5px]"
-                style={{
-                  backgroundColor: "var(--status-danger-bg)",
-                  color: "var(--status-danger)",
-                }}
-              >
-                {modalError}
-              </div>
-            )}
-
-            <div
-              className="p-4 rounded-lg font-mono text-[15px] tracking-wider select-all break-all text-center"
-              style={{
-                backgroundColor: "var(--bg-input)",
-                color: "var(--text-primary)",
-                border: "1px solid var(--border-color)",
-              }}
-            >
-              {modal.recoveryKey}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-2.5">
-              <button
-                type="button"
-                onClick={async () => {
-                  setModalError(null);
-                  await navigator.clipboard.writeText(modal.recoveryKey);
-                  setCopiedKey(true);
-                }}
-                className="fn-btn fn-btn-secondary"
-              >
-                {copiedKey ? (
-                  <>
-                    <Check className="w-4 h-4" />
-                    <span>{t.common.copied}</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-4 h-4" />
-                    <span>{t.common.copy}</span>
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                disabled={busy}
-                onClick={async () => {
-                  setModalError(null);
-                  setBusy(true);
-                  try {
-                    const safeSlug =
-                      modal.vaultName
-                        .trim()
-                        .replace(/[^a-zA-Z0-9_-]+/g, "-")
-                        .replace(/^-+|-+$/g, "") || "Vault";
-                    const defaultFileName = `FileNest-Recovery-Key-${safeSlug}.txt`;
-                    const today = new Date().toISOString().slice(0, 10);
-                    const content = t.vaults.recoveryTxtContent(
-                      modal.vaultName,
-                      modal.recoveryKey,
-                      today
-                    );
-                    const saved = await saveRecoveryKeyTxt(
-                      defaultFileName,
-                      content
-                    );
-                    if (saved) {
-                      setSavedTxtKey(true);
-                    }
-                  } catch (err) {
-                    setModalError(String(err));
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-                className="fn-btn fn-btn-secondary"
-              >
-                {savedTxtKey ? (
-                  <>
-                    <Check className="w-4 h-4" />
-                    <span>{t.vaults.savedRecoveryTxt}</span>
-                  </>
-                ) : (
-                  <>
-                    <Download className="w-4 h-4" />
-                    <span>{t.vaults.saveRecoveryTxt}</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            <label className="inline-flex items-start gap-2.5 cursor-pointer pt-1">
-              <input
-                type="checkbox"
-                checked={savedKeyConfirmed}
-                onChange={(e) => setSavedKeyConfirmed(e.target.checked)}
-                className="w-4 h-4 mt-1 rounded accent-[var(--accent)] shrink-0"
-              />
-              <span
-                className="text-[14px]"
-                style={{ color: "var(--text-primary)" }}
-              >
-                {t.vaults.recoveryKeyConfirm}
-              </span>
-            </label>
-
-            <div className="flex justify-end pt-1">
-              <button
-                type="button"
-                disabled={!savedKeyConfirmed || busy}
-                onClick={async () => {
-                  const targetVaultId = modal.vaultId;
-                  setModal({ kind: "none" });
-                  setModalError(null);
-                  setSavedKeyConfirmed(false);
-                  setCopiedKey(false);
-                  setSavedTxtKey(false);
-                  const detail = await vaultGetDetail(targetVaultId);
-                  setActiveDetail(detail);
-                }}
-                className="fn-btn fn-btn-primary"
-              >
-                {t.vaults.recoveryKeyContinue}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Solid Opaque Unlock Modal */}
-      {modal.kind === "unlock" && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-40 flex items-center justify-center p-4"
-          style={{ backgroundColor: "var(--modal-scrim)" }}
-        >
-          <form
-            onSubmit={handleUnlockSubmit}
-            className="fn-modal-card w-full max-w-md rounded-xl p-6 flex flex-col gap-4 shadow-2xl"
-          >
-            <h3 className="text-[17px] font-semibold m-0">
-              {t.vaults.unlock} — {modal.vault.name}
-            </h3>
-
-            {modalError && (
-              <div
-                className="px-3.5 py-2.5 rounded-lg text-[13.5px]"
-                style={{
-                  backgroundColor: "var(--status-danger-bg)",
-                  color: "var(--status-danger)",
-                }}
-              >
-                {modalError}
-              </div>
-            )}
-
-            <div>
-              <label className="block text-[13.5px] font-medium mb-1">
-                {t.vaults.passwordLabel}
-              </label>
-              <input
-                type="password"
-                required
-                autoFocus
-                className="fn-input"
-                placeholder={t.vaults.passwordPlaceholder}
-                value={inputPassword}
-                onChange={(e) => setInputPassword(e.target.value)}
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const v = modal.vault;
-                  resetModalInputs();
-                  setModal({ kind: "recover", vault: v });
-                }}
-                className="fn-btn fn-btn-ghost px-2"
-              >
-                {t.vaults.recoverAccess}
-              </button>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setModal({ kind: "none" })}
-                  className="fn-btn fn-btn-secondary"
-                >
-                  {t.common.cancel}
-                </button>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="fn-btn fn-btn-primary"
-                >
-                  {t.vaults.unlock}
-                </button>
-              </div>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Solid Opaque Recover with Recovery Key Modal */}
-      {modal.kind === "recover" && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-40 flex items-center justify-center p-4"
-          style={{ backgroundColor: "var(--modal-scrim)" }}
-        >
-          <form
-            onSubmit={handleRecoverSubmit}
-            className="fn-modal-card w-full max-w-md rounded-xl p-6 flex flex-col gap-4 shadow-2xl"
-          >
-            <h3 className="text-[17px] font-semibold m-0">
-              {t.vaults.recoverAccess} — {modal.vault.name}
-            </h3>
-
-            {modalError && (
-              <div
-                className="px-3.5 py-2.5 rounded-lg text-[13.5px]"
-                style={{
-                  backgroundColor: "var(--status-danger-bg)",
-                  color: "var(--status-danger)",
-                }}
-              >
-                {modalError}
-              </div>
-            )}
-
-            <div>
-              <label className="block text-[13.5px] font-medium mb-1">
-                {t.vaults.recoveryKeyInputLabel}
-              </label>
-              <input
-                type="text"
-                required
-                autoFocus
-                className="fn-input font-mono"
-                placeholder={t.vaults.recoveryKeyPlaceholder}
-                value={inputRecoveryKey}
-                onChange={(e) => setInputRecoveryKey(e.target.value)}
-              />
-            </div>
-
-            <div>
-              <label className="block text-[13.5px] font-medium mb-1">
-                {t.vaults.newPasswordLabel}
-              </label>
-              <input
-                type="password"
-                required
-                className="fn-input"
-                placeholder={t.vaults.passwordPlaceholder}
-                value={inputNewPassword}
-                onChange={(e) => setInputNewPassword(e.target.value)}
-              />
-            </div>
-
-            <div>
-              <label className="block text-[13.5px] font-medium mb-1">
-                {t.vaults.confirmPasswordLabel}
-              </label>
-              <input
-                type="password"
-                required
-                className="fn-input"
-                placeholder={t.vaults.passwordPlaceholder}
-                value={inputConfirmPassword}
-                onChange={(e) => setInputConfirmPassword(e.target.value)}
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setModal({ kind: "none" })}
-                className="fn-btn fn-btn-secondary"
-              >
-                {t.common.cancel}
-              </button>
-              <button
-                type="submit"
-                disabled={busy}
-                className="fn-btn fn-btn-primary"
-              >
-                {t.vaults.unlock}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Solid Opaque Change Password Modal */}
-      {modal.kind === "change_password" && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-40 flex items-center justify-center p-4"
-          style={{ backgroundColor: "var(--modal-scrim)" }}
-        >
-          <form
-            onSubmit={handleChangePasswordSubmit}
-            className="fn-modal-card w-full max-w-md rounded-xl p-6 flex flex-col gap-4 shadow-2xl"
-          >
-            <h3 className="text-[17px] font-semibold m-0">
-              {t.vaults.changePassword} — {modal.vault.name}
-            </h3>
-
-            {modalError && (
-              <div
-                className="px-3.5 py-2.5 rounded-lg text-[13.5px]"
-                style={{
-                  backgroundColor: "var(--status-danger-bg)",
-                  color: "var(--status-danger)",
-                }}
-              >
-                {modalError}
-              </div>
-            )}
-
-            <div>
-              <label className="block text-[13.5px] font-medium mb-1">
-                {t.vaults.currentPasswordLabel}
-              </label>
-              <input
-                type="password"
-                required
-                autoFocus
-                className="fn-input"
-                value={inputPassword}
-                onChange={(e) => setInputPassword(e.target.value)}
-              />
-            </div>
-
-            <div>
-              <label className="block text-[13.5px] font-medium mb-1">
-                {t.vaults.newPasswordLabel}
-              </label>
-              <input
-                type="password"
-                required
-                className="fn-input"
-                value={inputNewPassword}
-                onChange={(e) => setInputNewPassword(e.target.value)}
-              />
-            </div>
-
-            <div>
-              <label className="block text-[13.5px] font-medium mb-1">
-                {t.vaults.confirmPasswordLabel}
-              </label>
-              <input
-                type="password"
-                required
-                className="fn-input"
-                value={inputConfirmPassword}
-                onChange={(e) => setInputConfirmPassword(e.target.value)}
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setModal({ kind: "none" })}
-                className="fn-btn fn-btn-secondary"
-              >
-                {t.common.cancel}
-              </button>
-              <button
-                type="submit"
-                disabled={busy}
-                className="fn-btn fn-btn-primary"
-              >
-                {t.common.apply}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Password-Protected Vault Removal / Permanent Deletion Modal */}
-      {modal.kind === "manage_remove" && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-40 flex items-center justify-center p-4"
-          style={{ backgroundColor: "var(--modal-scrim)" }}
-        >
-          {modal.vault.missingOnDisk ? (
-            <div className="fn-modal-card w-full max-w-md rounded-xl p-6 flex flex-col gap-4 shadow-2xl">
-              <h3 className="text-[17px] font-semibold m-0">
-                {t.vaults.manageRemoveTitle} — {modal.vault.name}
-              </h3>
-              <p
-                className="m-0 text-[14px]"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                {t.vaults.missingVaultRemoveBody}
-              </p>
-              {modalError && (
-                <div
-                  className="px-3.5 py-2.5 rounded-lg text-[13.5px]"
-                  style={{
-                    backgroundColor: "var(--status-danger-bg)",
-                    color: "var(--status-danger)",
-                  }}
-                >
-                  {modalError}
-                </div>
-              )}
-              <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setModal({ kind: "none" })}
-                  className="fn-btn fn-btn-secondary"
-                >
-                  {t.common.cancel}
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleRemoveVaultFromList()}
-                  className="fn-btn fn-btn-primary"
-                >
-                  {t.vaults.removeFromListChoice}
-                </button>
-              </div>
-            </div>
-          ) : modal.verifiedPassword === null ? (
-            <form
-              onSubmit={handleVerifyRemovePassword}
-              className="fn-modal-card w-full max-w-md rounded-xl p-6 flex flex-col gap-4 shadow-2xl"
-            >
-              <h3 className="text-[17px] font-semibold m-0">
-                {t.vaults.manageRemoveTitle} — {modal.vault.name}
-              </h3>
-
-              <p
-                className="m-0 text-[14px]"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                {t.vaults.manageRemoveVerifyBody}
-              </p>
-
-              {modalError && (
-                <div
-                  className="px-3.5 py-2.5 rounded-lg text-[13.5px]"
-                  style={{
-                    backgroundColor: "var(--status-danger-bg)",
-                    color: "var(--status-danger)",
-                  }}
-                >
-                  {modalError}
-                </div>
-              )}
-
-              <div>
-                <label className="block text-[13.5px] font-medium mb-1">
-                  {t.vaults.passwordLabel}
-                </label>
-                <input
-                  type="password"
-                  required
-                  autoFocus
-                  className="fn-input"
-                  placeholder={t.vaults.passwordPlaceholder}
-                  value={inputPassword}
-                  onChange={(e) => setInputPassword(e.target.value)}
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setModal({ kind: "none" })}
-                  className="fn-btn fn-btn-secondary"
-                >
-                  {t.common.cancel}
-                </button>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="fn-btn fn-btn-primary"
-                >
-                  {t.vaults.verifyPasswordButton}
-                </button>
-              </div>
-            </form>
-          ) : (
-            <div className="fn-modal-card w-full max-w-lg rounded-xl p-6 flex flex-col gap-4 shadow-2xl">
-              <h3 className="text-[17px] font-semibold m-0">
-                {t.vaults.manageRemoveTitle} — {modal.vault.name}
-              </h3>
-
-              <p
-                className="m-0 text-[14px]"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                {t.vaults.manageRemoveChooseBody}
-              </p>
-
-              {modalError && (
-                <div
-                  className="px-3.5 py-2.5 rounded-lg text-[13.5px]"
-                  style={{
-                    backgroundColor: "var(--status-danger-bg)",
-                    color: "var(--status-danger)",
-                  }}
-                >
-                  {modalError}
-                </div>
-              )}
-
-              <div className="flex flex-col gap-3">
-                {/* Option 1: Remove from FileNest list (keeps encrypted vault folder safely on disk) */}
-                <div
-                  className="p-4 rounded-lg flex flex-col gap-2.5"
-                  style={{
-                    backgroundColor: "var(--bg-surface)",
-                    border: "1px solid var(--border-color)",
-                  }}
-                >
-                  <div className="text-[13.5px] leading-snug">
-                    <div className="font-semibold">
-                      {t.vaults.removeFromListChoice}
-                    </div>
-                    <div
-                      className="mt-0.5"
-                      style={{ color: "var(--text-muted)" }}
-                    >
-                      {t.vaults.removeFromListDesc}
-                    </div>
-                  </div>
-                  <div>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleRemoveVaultFromList()}
-                      className="fn-btn fn-btn-secondary"
-                    >
-                      {t.vaults.removeFromListChoice}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Option 2: Delete vault permanently from disk (destructive red) */}
-                <div
-                  className="p-4 rounded-lg flex flex-col gap-2.5"
-                  style={{
-                    backgroundColor: "var(--status-danger-bg)",
-                    border: "1px solid var(--status-danger)",
-                  }}
-                >
-                  <div className="text-[13.5px] leading-snug">
-                    <div
-                      className="font-semibold"
-                      style={{ color: "var(--status-danger)" }}
-                    >
-                      {t.vaults.deleteVaultDiskChoice}
-                    </div>
-                    <div
-                      className="mt-0.5"
-                      style={{ color: "var(--text-primary)" }}
-                    >
-                      {t.vaults.deleteVaultDiskDesc}
-                    </div>
-                  </div>
-                  <div>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleDeleteVaultFromDisk()}
-                      className="fn-btn fn-btn-danger"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                      <span>{t.vaults.deleteVaultDiskChoice}</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex justify-end pt-1">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setModal({ kind: "none" })}
-                  className="fn-btn fn-btn-secondary"
-                >
-                  {t.common.cancel}
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Confirm Permanent File Deletion Inside Unlocked Vault */}
-      {modal.kind === "confirm_delete_entry" && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-40 flex items-center justify-center p-4"
-          style={{ backgroundColor: "var(--modal-scrim)" }}
-        >
-          <div className="fn-modal-card w-full max-w-md rounded-xl p-6 flex flex-col gap-4 shadow-2xl">
-            <h3 className="text-[17px] font-semibold m-0">
-              {t.vaults.confirmDeleteFileTitle}
-            </h3>
-
-            <p
-              className="m-0 text-[14px] break-words"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              {t.vaults.confirmDeleteFileBody(modal.entry.originalName)}
-            </p>
-
-            {modalError && (
-              <div
-                className="px-3.5 py-2.5 rounded-lg text-[13.5px]"
-                style={{
-                  backgroundColor: "var(--status-danger-bg)",
-                  color: "var(--status-danger)",
-                }}
-              >
-                {modalError}
-              </div>
-            )}
-
-            <div className="flex items-center justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setModal({ kind: "none" })}
-                className="fn-btn fn-btn-secondary"
-              >
-                {t.common.cancel}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleConfirmDeleteEntry()}
-                className="fn-btn fn-btn-danger"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>{t.common.deletePermanently}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Viewport-Portaled Modals (never clipped by .fn-view-enter transform) */}
+      {renderModalPortal()}
 
       {/* Zero-Temp In-App Preview Modal */}
       {previewEntry && activeDetail && (

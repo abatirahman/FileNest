@@ -47,7 +47,7 @@ export interface UndoOutcome {
   cleanedFolders: number;
 }
 
-export type OrganizeMode = "by_type" | "by_date";
+export type OrganizeMode = "by_type" | "by_date" | "direct";
 export type ConflictStrategy = "rename" | "skip";
 export type OrganizeItemStatus = "ready" | "auto_renamed" | "skipped_conflict";
 
@@ -77,7 +77,10 @@ export interface OrganizePreviewItem {
 
 export interface OrganizePreview {
   targetFolder: string;
+  sourceFolder: string | null;
   isFolderSource: boolean;
+  hasDirectoryInputs: boolean;
+  scannedFileCount: number;
   items: OrganizePreviewItem[];
   plannedMoveCount: number;
   conflictCount: number;
@@ -98,7 +101,12 @@ export type RenameMode = "new_name" | "find_replace" | "add_clean";
 export type CaseMode = "keep" | "lower" | "upper" | "title";
 export type SpaceMode = "keep" | "underscore" | "hyphen";
 export type NumberPlacement = "prefix" | "suffix";
-export type RenameItemStatus = "unchanged" | "ready" | "conflict" | "invalid";
+export type RenameItemStatus =
+  | "unchanged"
+  | "ready"
+  | "skipped"
+  | "conflict"
+  | "invalid";
 
 export interface RenameRules {
   replaceEntireName: boolean;
@@ -121,12 +129,14 @@ export interface RenameRules {
 
 export interface RenameRequest {
   source: RenameSource;
+  includeSubfolders?: boolean;
   rules: RenameRules;
   selectedPaths?: string[];
 }
 
 export interface RenamePreviewItem {
   sourcePath: string;
+  relativePath: string;
   originalName: string;
   newName: string;
   status: RenameItemStatus;
@@ -134,8 +144,12 @@ export interface RenamePreviewItem {
 }
 
 export interface RenamePreview {
+  isFolderSource: boolean;
+  hasDirectoryInputs: boolean;
+  sourceFolder: string | null;
   items: RenamePreviewItem[];
   changedCount: number;
+  skippedCount: number;
   conflictCount: number;
   invalidCount: number;
   canApply: boolean;

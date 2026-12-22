@@ -15,11 +15,13 @@ use walkdir::WalkDir;
 pub enum OrganizeMode {
     ByType,
     ByDate,
+    Direct,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConflictStrategy {
+    #[serde(alias = "keep_both")]
     Rename,
     Skip,
 }
@@ -83,7 +85,10 @@ pub struct OrganizePreviewItem {
 #[serde(rename_all = "camelCase")]
 pub struct OrganizePreview {
     pub target_folder: String,
+    pub source_folder: Option<String>,
     pub is_folder_source: bool,
+    pub has_directory_inputs: bool,
+    pub scanned_file_count: usize,
     pub items: Vec<OrganizePreviewItem>,
     pub planned_move_count: usize,
     pub conflict_count: usize,
@@ -96,6 +101,38 @@ pub struct OrganizeApplyResult {
     pub batch_id: String,
     pub moved_count: usize,
     pub created_folder_count: usize,
+}
+
+const TYPE_CATEGORY_FOLDERS: &[&str] = &[
+    "images",
+    "documents",
+    "videos",
+    "audio",
+    "archives",
+    "installers",
+    "others",
+];
+
+fn is_type_category_folder_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    TYPE_CATEGORY_FOLDERS.contains(&lower.as_str())
+}
+
+fn is_yyyy_mm_folder_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes.len() != 7 || bytes[4] != b'-' {
+        return false;
+    }
+    if !bytes[0..4].iter().all(|b| b.is_ascii_digit())
+        || !bytes[5..7].iter().all(|b| b.is_ascii_digit())
+    {
+        return false;
+    }
+    if let Ok(month) = name[5..7].parse::<u32>() {
+        (1..=12).contains(&month)
+    } else {
+        false
+    }
 }
 
 pub fn classify_file_type(path: &Path) -> &'static str {
@@ -142,17 +179,38 @@ fn normalize_collision_key(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/").to_ascii_lowercase()
 }
 
+fn split_collision_stem_and_ext(file_name: &str) -> (&str, Option<&str>) {
+    const COMPOUND_EXTS: &[&str] = &[
+        ".tar.gz",
+        ".tar.bz2",
+        ".tar.xz",
+        ".tar.zst",
+        ".tar.lz",
+        ".tar.lz4",
+        ".tar.lzma",
+        ".tar.br",
+    ];
+    let lower = file_name.to_ascii_lowercase();
+    for comp in COMPOUND_EXTS {
+        if lower.len() > comp.len() && lower.ends_with(comp) {
+            let split_idx = file_name.len() - comp.len();
+            return (&file_name[..split_idx], Some(&file_name[split_idx + 1..]));
+        }
+    }
+    match file_name.rfind('.') {
+        Some(idx) if idx > 0 && idx < file_name.len() - 1 => {
+            (&file_name[..idx], Some(&file_name[idx + 1..]))
+        }
+        _ => (file_name, None),
+    }
+}
+
 fn next_available_destination(
     dest_dir: &Path,
     file_name: &str,
     reserved: &HashSet<String>,
 ) -> PathBuf {
-    let p = Path::new(file_name);
-    let stem = p
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or(file_name);
-    let ext = p.extension().and_then(|e| e.to_str());
+    let (stem, ext) = split_collision_stem_and_ext(file_name);
 
     let mut counter = 1u32;
     loop {
@@ -169,13 +227,27 @@ fn next_available_destination(
     }
 }
 
+struct CollectedCandidates {
+    source_display_root: PathBuf,
+    single_source_folder: Option<PathBuf>,
+    is_folder_source: bool,
+    has_directory_inputs: bool,
+    candidates: Vec<(PathBuf, PathBuf)>,
+    skipped_protected_count: usize,
+}
+
 fn scan_directory_candidates(
     root: &Path,
+    custom_dest_root: Option<&Path>,
+    mode: OrganizeMode,
     include_subfolders: bool,
     seen: &mut HashSet<PathBuf>,
     candidates: &mut Vec<(PathBuf, PathBuf)>,
     skipped_protected_count: &mut usize,
 ) -> Result<(), String> {
+    let effective_dest = custom_dest_root.unwrap_or(root);
+    let in_place = effective_dest == root;
+
     if include_subfolders {
         let mut iter = WalkDir::new(root).follow_links(false).into_iter();
         while let Some(entry_res) = iter.next() {
@@ -198,14 +270,45 @@ fn scan_directory_candidates(
                 if should_exclude_dir(path) {
                     *skipped_protected_count += 1;
                     iter.skip_current_dir();
+                    continue;
                 }
+
+                // Always guard against infinite loops when destination_dir is nested inside source_dir
+                if !in_place {
+                    if path == effective_dest || path.starts_with(effective_dest) {
+                        iter.skip_current_dir();
+                        continue;
+                    }
+                    if let Ok(canon_sub) = fs::canonicalize(path) {
+                        if canon_sub == effective_dest || canon_sub.starts_with(effective_dest) {
+                            iter.skip_current_dir();
+                            continue;
+                        }
+                    }
+                }
+
+                // Anti-loop category/date subfolder skipping applies STRICTLY when destination_dir == source_dir
+                if in_place && entry.depth() == 1 {
+                    if let Some(dir_name) = path.file_name().and_then(|n| n.to_str()) {
+                        let skip_in_place_cat = match mode {
+                            OrganizeMode::ByType => is_type_category_folder_name(dir_name),
+                            OrganizeMode::ByDate => is_yyyy_mm_folder_name(dir_name),
+                            OrganizeMode::Direct => false,
+                        };
+                        if skip_in_place_cat {
+                            iter.skip_current_dir();
+                            continue;
+                        }
+                    }
+                }
+
                 continue;
             }
             if should_exclude_file(path) {
                 *skipped_protected_count += 1;
                 continue;
             }
-            let pb = path.to_path_buf();
+            let pb = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
             if seen.insert(pb.clone()) {
                 candidates.push((pb, root.to_path_buf()));
             }
@@ -237,8 +340,9 @@ fn scan_directory_candidates(
                 *skipped_protected_count += 1;
                 continue;
             }
-            if seen.insert(path.clone()) {
-                candidates.push((path, root.to_path_buf()));
+            let pb = fs::canonicalize(&path).unwrap_or(path);
+            if seen.insert(pb.clone()) {
+                candidates.push((pb, root.to_path_buf()));
             }
         }
     }
@@ -247,7 +351,8 @@ fn scan_directory_candidates(
 
 fn collect_organize_candidates(
     req: &OrganizeRequest,
-) -> Result<(PathBuf, bool, Vec<(PathBuf, PathBuf)>, usize), String> {
+    custom_dest_root: Option<&Path>,
+) -> Result<CollectedCandidates, String> {
     let mut skipped_protected_count = 0usize;
     let mut candidates: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut seen: HashSet<PathBuf> = HashSet::new();
@@ -257,53 +362,83 @@ fn collect_organize_candidates(
             let root = validate_target_directory(folder_path)?;
             scan_directory_candidates(
                 &root,
+                custom_dest_root,
+                req.mode,
                 req.include_subfolders,
                 &mut seen,
                 &mut candidates,
                 &mut skipped_protected_count,
             )?;
-            Ok((root, true, candidates, skipped_protected_count))
+            Ok(CollectedCandidates {
+                single_source_folder: Some(root.clone()),
+                source_display_root: root,
+                is_folder_source: true,
+                has_directory_inputs: true,
+                candidates,
+                skipped_protected_count,
+            })
         }
         None => {
             let root = validate_target_directory(&req.folder_path)?;
             scan_directory_candidates(
                 &root,
+                custom_dest_root,
+                req.mode,
                 req.include_subfolders,
                 &mut seen,
                 &mut candidates,
                 &mut skipped_protected_count,
             )?;
-            Ok((root, true, candidates, skipped_protected_count))
+            Ok(CollectedCandidates {
+                single_source_folder: Some(root.clone()),
+                source_display_root: root,
+                is_folder_source: true,
+                has_directory_inputs: true,
+                candidates,
+                skipped_protected_count,
+            })
         }
         Some(OrganizeSource::Files { file_paths }) => {
-            if file_paths.is_empty() {
+            let non_empty: Vec<&str> = file_paths
+                .iter()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .collect();
+
+            if non_empty.is_empty() {
                 return Err("Please select files or a folder first.".to_string());
             }
 
-            // Single dropped/picked folder behaves seamlessly as a folder source
-            if file_paths.len() == 1 {
-                let single = PathBuf::from(file_paths[0].trim());
+            // Single dropped/picked folder behaves identically to `Select Folder`
+            if non_empty.len() == 1 {
+                let single = PathBuf::from(non_empty[0]);
                 if single.exists() && single.is_dir() {
-                    let root = validate_target_directory(&file_paths[0])?;
+                    let root = validate_target_directory(non_empty[0])?;
                     scan_directory_candidates(
                         &root,
+                        custom_dest_root,
+                        req.mode,
                         req.include_subfolders,
                         &mut seen,
                         &mut candidates,
                         &mut skipped_protected_count,
                     )?;
-                    return Ok((root, true, candidates, skipped_protected_count));
+                    return Ok(CollectedCandidates {
+                        single_source_folder: Some(root.clone()),
+                        source_display_root: root,
+                        is_folder_source: true,
+                        has_directory_inputs: true,
+                        candidates,
+                        skipped_protected_count,
+                    });
                 }
             }
 
             let mut primary_root: Option<PathBuf> = None;
             let mut multiple_roots = false;
+            let mut has_directory_inputs = false;
 
-            for raw in file_paths {
-                let trimmed = raw.trim();
-                if trimmed.is_empty() {
-                    continue;
-                }
+            for trimmed in non_empty {
                 let p = PathBuf::from(trimmed);
                 if !p.exists() {
                     if primary_root.is_none() {
@@ -329,7 +464,17 @@ fn collect_organize_candidates(
                     .map_err(|e| format!("Cannot access '{}': {}", p.display(), e))?;
 
                 if canonical.is_dir() {
+                    has_directory_inputs = true;
+                    if should_exclude_dir(&canonical) {
+                        skipped_protected_count += 1;
+                        continue;
+                    }
                     let dir_root = validate_target_directory(&canonical.to_string_lossy())?;
+                    if let Some(dest) = custom_dest_root {
+                        if dir_root != dest && dir_root.starts_with(dest) {
+                            continue;
+                        }
+                    }
                     if let Some(ref first) = primary_root {
                         if first != &dir_root {
                             multiple_roots = true;
@@ -339,6 +484,8 @@ fn collect_organize_candidates(
                     }
                     scan_directory_candidates(
                         &dir_root,
+                        custom_dest_root,
+                        req.mode,
                         req.include_subfolders,
                         &mut seen,
                         &mut candidates,
@@ -355,6 +502,12 @@ fn collect_organize_candidates(
                         .parent()
                         .ok_or_else(|| "Selected file has no valid parent folder.".to_string())?;
                     let valid_parent = validate_target_directory(&parent.to_string_lossy())?;
+
+                    if let Some(dest) = custom_dest_root {
+                        if canonical.starts_with(dest) && valid_parent != dest {
+                            continue;
+                        }
+                    }
 
                     if let Some(ref first) = primary_root {
                         if first != &valid_parent {
@@ -381,7 +534,14 @@ fn collect_organize_candidates(
                 None => PathBuf::from("."),
             };
 
-            Ok((display_root, false, candidates, skipped_protected_count))
+            Ok(CollectedCandidates {
+                source_display_root: display_root,
+                single_source_folder: None,
+                is_folder_source: false,
+                has_directory_inputs,
+                candidates,
+                skipped_protected_count,
+            })
         }
     }
 }
@@ -405,13 +565,14 @@ fn build_selected_filter(selected_paths: &Option<Vec<String>>) -> Option<HashSet
 }
 
 pub fn preview_organize(req: &OrganizeRequest) -> Result<OrganizePreview, String> {
-    let (source_display_root, is_folder_source, mut candidate_files, skipped_protected_count) =
-        collect_organize_candidates(req)?;
-
     let custom_dest_root: Option<PathBuf> = match &req.destination_folder {
         Some(raw) if !raw.trim().is_empty() => Some(validate_target_directory(raw)?),
         _ => None,
     };
+
+    let collected = collect_organize_candidates(req, custom_dest_root.as_deref())?;
+    let scanned_file_count = collected.candidates.len();
+    let mut candidate_files = collected.candidates;
 
     if let Some(selected_set) = build_selected_filter(&req.selected_paths) {
         candidate_files.retain(|(file_path, _)| {
@@ -443,20 +604,29 @@ pub fn preview_organize(req: &OrganizeRequest) -> Result<OrganizePreview, String
         };
 
         let category = match req.mode {
-            OrganizeMode::ByType => classify_file_type(&file_path).to_string(),
+            OrganizeMode::ByType | OrganizeMode::Direct => {
+                classify_file_type(&file_path).to_string()
+            }
             OrganizeMode::ByDate => classify_file_date(&file_path),
         };
 
         let target_base = custom_dest_root.as_ref().unwrap_or(&file_root);
-        let dest_dir = target_base.join(&category);
+        let in_place_for_file = target_base == &file_root;
 
-        // Skip files already sitting directly inside their target category subfolder,
-        // or explicitly picked from inside a folder already named after `category` when no custom destination is set.
+        let dest_dir = match req.mode {
+            OrganizeMode::ByType | OrganizeMode::ByDate => target_base.join(&category),
+            OrganizeMode::Direct => target_base.to_path_buf(),
+        };
+
+        // Skip files already sitting directly at their target directory
         if file_path.parent() == Some(dest_dir.as_path()) {
             continue;
         }
-        if custom_dest_root.is_none()
-            && !is_folder_source
+
+        // Anti-double-nesting guard ONLY when organizing specific files in-place (`destination == source`)
+        if in_place_for_file
+            && !collected.has_directory_inputs
+            && req.mode != OrganizeMode::Direct
             && file_root
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -547,15 +717,20 @@ pub fn preview_organize(req: &OrganizeRequest) -> Result<OrganizePreview, String
         }
     }
 
-    let effective_target_folder = custom_dest_root.unwrap_or(source_display_root);
+    let effective_target_folder = custom_dest_root.unwrap_or(collected.source_display_root);
 
     Ok(OrganizePreview {
         target_folder: effective_target_folder.to_string_lossy().to_string(),
-        is_folder_source,
+        source_folder: collected
+            .single_source_folder
+            .map(|p| p.to_string_lossy().to_string()),
+        is_folder_source: collected.is_folder_source,
+        has_directory_inputs: collected.has_directory_inputs,
+        scanned_file_count,
         items,
         planned_move_count,
         conflict_count,
-        skipped_protected_count,
+        skipped_protected_count: collected.skipped_protected_count,
     })
 }
 
@@ -597,7 +772,7 @@ pub fn apply_organize(
             if !parent.exists() {
                 fs::create_dir_all(parent).map_err(|e| {
                     format!(
-                        "Failed to create category folder '{}': {}",
+                        "Failed to create destination folder '{}': {}",
                         parent.display(),
                         e
                     )
@@ -879,5 +1054,189 @@ mod tests {
         assert_eq!(fs::read(&src_jpg).unwrap(), b"jpg-content");
         assert!(!dst_dir.join("Documents").exists());
         assert!(!dst_dir.join("Images").exists());
+    }
+
+    #[test]
+    fn direct_mode_moves_without_category_subfolders_and_undoes_to_exact_subfolders() {
+        let app_dir = tempdir().unwrap();
+        let history = HistoryStore::load_or_init(app_dir.path()).unwrap();
+
+        let tmp = tempdir().unwrap();
+        let src_dir = tmp.path().join("Source");
+        let nested_sub = src_dir.join("SubA").join("DeepB");
+        let dst_dir = tmp.path().join("FlatDest");
+        fs::create_dir_all(&nested_sub).unwrap();
+        fs::create_dir_all(&dst_dir).unwrap();
+
+        let f_root = src_dir.join("photo.jpg");
+        let f_nested = nested_sub.join("notes.pdf");
+        fs::write(&f_root, b"jpg-bytes").unwrap();
+        fs::write(&f_nested, b"pdf-bytes").unwrap();
+        // Pre-existing conflict in FlatDest
+        fs::write(dst_dir.join("photo.jpg"), b"existing-dest").unwrap();
+
+        let req = OrganizeRequest {
+            source: Some(OrganizeSource::Folder {
+                folder_path: src_dir.to_string_lossy().to_string(),
+            }),
+            folder_path: String::new(),
+            destination_folder: Some(dst_dir.to_string_lossy().to_string()),
+            mode: OrganizeMode::Direct,
+            include_subfolders: true,
+            conflict_strategy: ConflictStrategy::Rename,
+            selected_paths: None,
+        };
+
+        let preview = preview_organize(&req).expect("direct preview");
+        assert_eq!(preview.planned_move_count, 2);
+        assert_eq!(preview.conflict_count, 1);
+
+        let applied = apply_organize(&req, &history).expect("direct apply");
+        assert_eq!(applied.moved_count, 2);
+        assert_eq!(applied.created_folder_count, 0);
+
+        // Zero Documents/ or Images/ folders created inside FlatDest
+        assert!(!dst_dir.join("Documents").exists());
+        assert!(!dst_dir.join("Images").exists());
+        assert_eq!(
+            fs::read(dst_dir.join("photo (1).jpg")).unwrap(),
+            b"jpg-bytes"
+        );
+        assert_eq!(fs::read(dst_dir.join("notes.pdf")).unwrap(), b"pdf-bytes");
+
+        // Undo restores `notes.pdf` back to its EXACT nested `Source/SubA/DeepB/notes.pdf` path
+        let undone = history.undo_latest(BatchKind::Organize).expect("direct undo");
+        assert_eq!(undone.restored_files, 2);
+        assert_eq!(fs::read(&f_root).unwrap(), b"jpg-bytes");
+        assert_eq!(fs::read(&f_nested).unwrap(), b"pdf-bytes");
+        assert_eq!(
+            fs::read(dst_dir.join("photo.jpg")).unwrap(),
+            b"existing-dest"
+        );
+    }
+
+    #[test]
+    fn scans_category_subfolders_only_when_destination_differs_and_guards_nested_dest_loop() {
+        let app_dir = tempdir().unwrap();
+        let history = HistoryStore::load_or_init(app_dir.path()).unwrap();
+
+        let tmp = tempdir().unwrap();
+        let akun_dir = tmp.path().join("akun");
+        let akun_docs_sub = akun_dir.join("Documents").join("2025");
+        let external_dest = tmp.path().join("Downloads");
+        fs::create_dir_all(&akun_docs_sub).unwrap();
+        fs::create_dir_all(&external_dest).unwrap();
+
+        let nested_doc = akun_docs_sub.join("statement.pdf");
+        fs::write(&nested_doc, b"bank-pdf").unwrap();
+
+        // 1. In-place (`destination == source`): `akun/Documents/...` is skipped to avoid re-sorting organized folders
+        let in_place_req = OrganizeRequest {
+            source: Some(OrganizeSource::Folder {
+                folder_path: akun_dir.to_string_lossy().to_string(),
+            }),
+            folder_path: String::new(),
+            destination_folder: None,
+            mode: OrganizeMode::ByType,
+            include_subfolders: true,
+            conflict_strategy: ConflictStrategy::Rename,
+            selected_paths: None,
+        };
+        let in_place_preview = preview_organize(&in_place_req).unwrap();
+        assert_eq!(in_place_preview.planned_move_count, 0);
+
+        // 2. External destination (`destination != source`): `akun/Documents/2025/statement.pdf` IS scanned & moved!
+        let cross_dest_req = OrganizeRequest {
+            destination_folder: Some(external_dest.to_string_lossy().to_string()),
+            ..in_place_req.clone()
+        };
+        let cross_preview = preview_organize(&cross_dest_req).unwrap();
+        assert_eq!(cross_preview.planned_move_count, 1);
+
+        apply_organize(&cross_dest_req, &history).unwrap();
+        assert!(external_dest
+            .join("Documents")
+            .join("statement.pdf")
+            .exists());
+        assert!(!nested_doc.exists());
+
+        // Undo restores back to `akun/Documents/2025/statement.pdf`
+        history.undo_latest(BatchKind::Organize).unwrap();
+        assert_eq!(fs::read(&nested_doc).unwrap(), b"bank-pdf");
+
+        // 3. Nested destination inside source (`akun/SortedOut`) is skipped to prevent infinite loops
+        let nested_dest = akun_dir.join("SortedOut");
+        fs::create_dir_all(&nested_dest).unwrap();
+        fs::write(nested_dest.join("already_in_dest.pdf"), b"skip-me").unwrap();
+
+        let nested_dest_req = OrganizeRequest {
+            destination_folder: Some(nested_dest.to_string_lossy().to_string()),
+            ..in_place_req
+        };
+        let nested_dest_preview = preview_organize(&nested_dest_req).unwrap();
+        // Only `akun/Documents/2025/statement.pdf` is planned; `already_in_dest.pdf` inside `SortedOut` is skipped!
+        assert_eq!(nested_dest_preview.planned_move_count, 1);
+        assert_eq!(
+            PathBuf::from(&nested_dest_preview.items[0].source_path),
+            fs::canonicalize(&nested_doc).unwrap()
+        );
+    }
+
+    #[test]
+    fn expands_single_and_mixed_folder_drops_cleanly() {
+        let tmp = tempdir().unwrap();
+        let workspace = tmp.path().join("DropWorkspace");
+        let folder_a = workspace.join("DroppedFolderA");
+        let folder_b = workspace.join("DroppedFolderB");
+        fs::create_dir_all(&folder_a).unwrap();
+        fs::create_dir_all(&folder_b).unwrap();
+        let loose_file = workspace.join("loose.png");
+
+        fs::write(folder_a.join("a1.pdf"), b"a1").unwrap();
+        fs::write(folder_a.join("a2.jpg"), b"a2").unwrap();
+        fs::write(folder_b.join("b1.zip"), b"b1").unwrap();
+        fs::write(&loose_file, b"loose").unwrap();
+
+        // Single dropped folder via `OrganizeSource::Files` behaves identically to `Select Folder`
+        let single_drop_req = OrganizeRequest {
+            source: Some(OrganizeSource::Files {
+                file_paths: vec![folder_a.to_string_lossy().to_string()],
+            }),
+            folder_path: String::new(),
+            destination_folder: Some(folder_b.to_string_lossy().to_string()),
+            mode: OrganizeMode::ByType,
+            include_subfolders: false,
+            conflict_strategy: ConflictStrategy::Rename,
+            selected_paths: None,
+        };
+        let single_preview = preview_organize(&single_drop_req).unwrap();
+        assert!(single_preview.is_folder_source);
+        assert_eq!(
+            PathBuf::from(single_preview.source_folder.unwrap()),
+            fs::canonicalize(&folder_a).unwrap()
+        );
+        assert_eq!(single_preview.scanned_file_count, 2);
+        assert_eq!(single_preview.planned_move_count, 2);
+
+        // Mixed multi-drop (2 folders + 1 loose file) expands directories into 4 total candidate files
+        let mixed_drop_req = OrganizeRequest {
+            source: Some(OrganizeSource::Files {
+                file_paths: vec![
+                    folder_a.to_string_lossy().to_string(),
+                    folder_b.to_string_lossy().to_string(),
+                    loose_file.to_string_lossy().to_string(),
+                ],
+            }),
+            folder_path: String::new(),
+            destination_folder: None,
+            mode: OrganizeMode::ByType,
+            include_subfolders: false,
+            conflict_strategy: ConflictStrategy::Rename,
+            selected_paths: None,
+        };
+        let mixed_preview = preview_organize(&mixed_drop_req).unwrap();
+        assert!(mixed_preview.has_directory_inputs);
+        assert_eq!(mixed_preview.scanned_file_count, 4);
+        assert_eq!(mixed_preview.planned_move_count, 4);
     }
 }

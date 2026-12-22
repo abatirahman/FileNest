@@ -7,6 +7,7 @@ import {
   FilePlus2,
   FolderInput,
   FolderOpen,
+  Info,
   RotateCcw,
   Sparkles,
 } from "lucide-react";
@@ -98,6 +99,21 @@ export function OrganizeView({
           conflictStrategy: nextConflict,
         });
         setPreview(res);
+
+        // If a single dropped path turned out to be a directory on disk, normalize source state to folder
+        if (
+          activeSource.kind === "files" &&
+          res.isFolderSource &&
+          res.sourceFolder
+        ) {
+          setSource((curr) =>
+            curr &&
+            curr.kind === "files" &&
+            curr.filePaths.length === 1
+              ? { kind: "folder", folderPath: res.sourceFolder! }
+              : curr
+          );
+        }
 
         const movableInRes = res.items
           .filter((item) => item.destinationPath !== null)
@@ -224,6 +240,19 @@ export function OrganizeView({
     return preview.items.filter((item) => item.destinationPath !== null).length;
   }, [preview]);
 
+  // Derived strictly from active preview movable items so button count & payload never drift
+  const checkedMovablePaths = useMemo(() => {
+    if (!preview) return [];
+    return preview.items
+      .filter(
+        (item) =>
+          item.destinationPath !== null && selectedPaths.has(item.sourcePath)
+      )
+      .map((item) => item.sourcePath);
+  }, [preview, selectedPaths]);
+
+  const selectedCount = checkedMovablePaths.length;
+
   const visibleMovablePaths = useMemo(
     () =>
       filteredItems
@@ -232,7 +261,6 @@ export function OrganizeView({
     [filteredItems]
   );
 
-  const selectedCount = selectedPaths.size;
   const visibleSelectedCount = useMemo(
     () => visibleMovablePaths.filter((p) => selectedPaths.has(p)).length,
     [visibleMovablePaths, selectedPaths]
@@ -327,7 +355,7 @@ export function OrganizeView({
         mode,
         includeSubfolders,
         conflictStrategy,
-        selectedPaths: Array.from(selectedPaths),
+        selectedPaths: checkedMovablePaths,
       });
       setBanner({
         kind: "success",
@@ -379,24 +407,31 @@ export function OrganizeView({
     }
   };
 
-  const isFolderActive =
-    source?.kind === "folder" || Boolean(preview?.isFolderSource);
+  const isFolderOrDirInputActive =
+    source?.kind === "folder" ||
+    Boolean(preview?.isFolderSource) ||
+    Boolean(preview?.hasDirectoryInputs);
 
   const sourceDisplayText = useMemo(() => {
     if (!source) return "";
     if (source.kind === "folder") return source.folderPath;
-    if (
-      preview?.isFolderSource &&
-      preview.targetFolder &&
-      !destinationFolder.trim()
-    ) {
-      return preview.targetFolder;
+    if (preview?.isFolderSource && preview.sourceFolder) {
+      return preview.sourceFolder;
+    }
+    if (preview?.hasDirectoryInputs) {
+      return t.organize.expandedDropSummary(
+        preview.scannedFileCount,
+        source.filePaths.length
+      );
     }
     return t.organize.selectedFilesSummary(
       source.filePaths.length,
       !destinationFolder.trim() ? preview?.targetFolder : undefined
     );
   }, [source, preview, destinationFolder, t.organize]);
+
+  const showDirectModeDestinationHint =
+    mode === "direct" && !destinationFolder.trim() && !includeSubfolders;
 
   const formatCategoryChipLabel = (category: string): string =>
     t.organize.categoryLabels[category] ?? category;
@@ -602,6 +637,7 @@ export function OrganizeView({
             >
               <option value="by_type">{t.organize.modeByType}</option>
               <option value="by_date">{t.organize.modeByDate}</option>
+              <option value="direct">{t.organize.modeDirect}</option>
             </select>
           </div>
 
@@ -627,7 +663,22 @@ export function OrganizeView({
           </div>
         </div>
 
-        {(!source || isFolderActive) && (
+        {showDirectModeDestinationHint && (
+          <div
+            role="note"
+            className="px-3.5 py-2.5 rounded-lg flex items-start gap-2.5 text-[13.5px]"
+            style={{
+              backgroundColor: "var(--status-warning-bg)",
+              color: "var(--status-warning)",
+              border: "1px solid var(--border-color)",
+            }}
+          >
+            <Info className="w-4 h-4 mt-0.5 shrink-0" />
+            <span>{t.organize.directModeNeedsDestHint}</span>
+          </div>
+        )}
+
+        {(!source || isFolderOrDirInputActive) && (
           <label className="inline-flex items-center gap-2.5 cursor-pointer min-h-[38px] w-fit">
             <input
               type="checkbox"
@@ -787,7 +838,9 @@ export function OrganizeView({
             className="py-14 px-6 text-center text-[14.5px]"
             style={{ color: "var(--text-secondary)" }}
           >
-            {t.organize.alreadyClean}
+            {showDirectModeDestinationHint
+              ? t.organize.directModeNeedsDestHint
+              : t.organize.alreadyClean}
           </div>
         ) : (
           <div className="overflow-x-auto max-h-[360px] overflow-y-auto">

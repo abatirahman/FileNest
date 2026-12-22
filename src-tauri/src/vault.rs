@@ -401,7 +401,7 @@ fn unwrap_dek(
                     aad,
                 },
             )
-            .map_err(|_| "Incorrect password or Recovery Key.".to_string())?,
+            .map_err(|_| "ERR_AUTH_FAILED: Incorrect password or Recovery Key.".to_string())?,
     );
 
     if decrypted.len() != 32 {
