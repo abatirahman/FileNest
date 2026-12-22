@@ -1,96 +1,156 @@
-# FileNest (`com.filenest.desktop`)
+<div align="center">
 
-**FileNest** is a lightweight, 100% local desktop application for **Windows** (`.exe` / `.msi`) and **Linux** (`.deb` / `.rpm` / `.AppImage`) that brings three everyday file tools together in one cohesive, distraction-free interface:
+# FileNest
 
-1. **Smart Folder Organizer** (*Organize* / *Rapikan*)
-2. **Batch File Renamer** (*Rename* / *Ganti Nama*)
-3. **Portable Multi-Vault Encrypted File Locker** (*Vaults* / *Brankas*)
+**Organize messy folders, batch rename files safely, and lock private documents in portable AES-256-GCM vaults — 100% offline, zero accounts, zero telemetry.**
 
-Zero cloud accounts, zero AI services, zero network calls, and zero telemetry.
+<p>
+  <a href="https://github.com/abatirahman/FileNest/releases/latest"><img src="https://img.shields.io/github/v/release/abatirahman/FileNest?style=flat-square&color=3b82f6" alt="Latest Release" /></a>
+  <a href="https://github.com/abatirahman/FileNest/releases/latest"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-1e293b?style=flat-square" alt="Platform" /></a>
+  <a href="https://tauri.app/"><img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%20v2-f97316?style=flat-square" alt="Built with Rust & Tauri v2" /></a>
+  <a href="#data-transparency--security-architecture"><img src="https://img.shields.io/badge/privacy-100%25%20Offline%20%7C%20Zero%20Telemetry-10b981?style=flat-square" alt="100% Offline" /></a>
+</p>
 
----
+<p>
+  <a href="https://github.com/abatirahman/FileNest/releases/latest">Download Latest Release</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#data-transparency--security-architecture">Data Transparency &amp; Security</a> ·
+  <a href="#build-from-source">Build from Source</a> ·
+  <a href="https://github.com/abatirahman/FileNest/issues">Report a Bug</a>
+</p>
 
-## Core Modules
+<br />
 
-### 1. Smart Folder Organizer (`src-tauri/src/organize.rs`)
-- **Grouping Modes:**
-  - **By File Type:** Organizes files into `Images`, `Documents`, `Videos`, `Audio`, `Archives`, `Installers`, and `Others`.
-  - **By Modified Date (`YYYY-MM`):** Groups files by last-modified year and month.
-- **Mandatory Live Preview (`Before → After`):** Inspect every planned move, file count, and collision status before touching disk.
-- **Collision Safety:** Choose between keeping both files (`report (1).pdf`) or skipping conflicting files.
-- **Safety Exclusion Guard (`src-tauri/src/safety.rs`):** Automatically skips FileNest vault folders (detected via `filenest-vault.json`), `.git`, `node_modules`, dotfiles/hidden system folders, symbolic links, and refuses OS root/system directories.
-- **1-Click Persistent Undo (`src-tauri/src/history.rs`):** Records every applied batch atomically in `history.json`, restoring moved files and removing empty folders created by that batch.
+<img width="2688" height="1512" alt="FileNest" src="https://github.com/user-attachments/assets/6c4d4ac1-a18e-4ce0-aa7d-49a0680b770d" />
 
-### 2. Batch File Renamer (`src-tauri/src/rename.rs`)
-- **Stackable Plain-Language Rules (No Regex Required):**
-  1. **Find & Replace** (with optional exact case matching).
-  2. **Add Prefix / Suffix** (supports `{date}` token `YYYY-MM-DD`).
-  3. **Auto Numbering** (configurable start number, zero-padding width `001`, start/end placement, and separator).
-  4. **Letter Case & Space Cleanup** (`lowercase`, `UPPERCASE`, `Title Case`, spaces to `_` or `-`).
-- **Extension Safety:** Preserves file extensions (`.pdf`, `.jpg`, `.docx`) by default.
-- **Conflict Guard & 2-Phase Safe Execution:** Highlights duplicate or invalid names before applying. Executes renames in two phases (temporary UUID staging → final target) so Windows case-only renames (`photo.jpg` → `PHOTO.jpg`) and swap collisions never overwrite user data. Supports 1-click **Undo**.
 
-### 3. Portable Multi-Vault File Locker (`src-tauri/src/vault.rs`)
-- **Multiple Portable Vaults:** Create named vaults in the default app data directory or any custom folder (USB flash drive, external SSD, or synced folder). Use **Open Existing Vault** on any machine to import and unlock a portable vault folder.
-- **Authenticated Key Wrapping:**
-  - Generates a random 256-bit **Data Encryption Key (DEK)** per vault via OS CSPRNG (`OsRng`).
-  - Wraps the DEK twice inside `filenest-vault.json` using **Argon2id** + random 128-bit salts + **AES-256-GCM** (bound to vault ID via AAD): once with the user's password/PIN, and once with a one-time 160-bit human-readable **Recovery Key**.
-  - Rotating a password or recovering access via Recovery Key simply re-wraps the 256-bit DEK—instantaneous and zero file re-encryption.
-- **Encrypted Filenames & Manifest:** Stored payloads use opaque `<uuid>.fnvault` filenames under `blobs/`. Original names, sizes, MIME types, and timestamps live strictly inside the AES-256-GCM encrypted `index.fnvault` manifest.
-- **1 MiB Chunked Streaming Encryption:** Encrypts and decrypts arbitrarily large files in 1 MiB chunks with unique per-chunk nonces and per-chunk AAD (`magic || vault_id || blob_uuid || base_nonce || chunk_index || is_final`), preventing bit-flips, chunk reordering, cross-vault splicing, and silent truncation while maintaining a tiny RAM footprint.
-- **Zero-Temp In-App Preview:** Previews images (`png`, `jpg`, `webp`, `gif`), plain text, and PDFs (offline canvas rendering) directly from decrypted memory buffers over Tauri IPC—never writes decrypted temporary files to `/tmp` or `%TEMP%`.
-- **Auto-Lock & RAM Zeroization:** Uses `zeroize` (`Zeroizing<[u8; 32]>`) to wipe unlocked DEKs from RAM on manual **Lock**, app exit, or configurable inactivity timeout (default 5 minutes).
+</div>
 
 ---
 
-## Tech Stack & Design Standards
+## Why FileNest?
 
-- **Backend:** Rust (Edition 2021) + Tauri v2 (`tauri-plugin-dialog`, `tauri-plugin-opener`, `argon2`, `aes-gcm`, `rand`, `zeroize`, `base64`, `walkdir`, `tokio`, `chrono`, `uuid`).
-- **Frontend:** React 19 + TypeScript + Vite 6 + Tailwind CSS v4.
-- **Bilingual UI (`en` & `id`):** Instant switching between English and Bahasa Indonesia persisted atomically in `state.json`.
-- **Accessible & Responsive Shell:** Native OS window decorations (`960×640` default, `780×520` minimum), Dark/Light themes with custom accent color and silent automatic WCAG foreground contrast, solid opaque modals, GPU-only `transform`/`opacity` transitions, and full `@media (prefers-reduced-motion: reduce)` support.
-- **Crash-Safe Atomic Persistence (`src-tauri/src/atomic.rs`):** Every write to `state.json`, `history.json`, `filenest-vault.json`, and `index.fnvault` uses sibling `.tmp` creation → `flush()` → `sync_all()` → atomic `rename()`.
+Most file utilities force an uncomfortable trade-off: bloated 150 MB+ Electron apps, paid subscriptions, or cloud-connected tools that want access to your personal files.
+
+**FileNest** packs three everyday file workflows into a single native desktop app (~2.8 MB on Windows, ~5.3 MB on Linux) engineered in **Rust + Tauri v2**:
+
+- **Zero Cloud, Zero Accounts, Zero AI:** Every operation happens strictly on your machine. FileNest never phones home, never collects analytics, and never uploads a single byte.
+- **Safety-First by Design:** Live before/after previews, 2-phase crash-safe renaming, cross-partition atomic moves, and persistent Undo ensure you never lose track of your files.
+- **Real, Verifiable Cryptography:** Portable vaults use industry-standard **Argon2id** and **1 MiB chunked AES-256-GCM** with RAM zeroization — no homegrown crypto, no hidden backdoors.
+- **Built for Everyday Clarity:** Clean, accessible UI available in **English** and **Bahasa Indonesia**, with Dark/Light modes and customizable accent colors.
 
 ---
 
-## Local Development & Building
+## Features
+
+### 1. Smart Folder Organizer
+Turn chaotic `Downloads` or project folders into clean structures with full visibility before anything moves.
+- **Flexible Input:** Pick individual files, select a full folder, or drag-and-drop files, folders, or mixed selections directly into the window.
+- **Optional Custom Destination:** Organize files in-place or move them directly to another folder — even across different drives/partitions (safe `copy → fsync → atomic rename → remove` fallback).
+- **Three Grouping Modes:**
+  - **By File Type** (`Documents/`, `Images/`, `Videos/`, `Audio/`, `Archives/`, etc.)
+  - **By Date** (`YYYY-MM/`)
+  - **Direct to Destination Folder (No Subfolders)** for clean flat transfers
+- **Fine-Grained Control:** Live category filter chips, per-row checkboxes, conflict rules (`Keep both (1)`, `Skip`, `Overwrite`), optional recursive subfolder scanning, and **persistent Undo** that restores files to their exact original paths.
+
+### 2. Batch File Renamer
+Rename one or hundreds of files cleanly without breaking file extensions.
+- **Three Focused Modes:**
+  - **New Name:** Replace filenames with a clean base name and automatic sequence numbering (`Vacation_001.jpg`, `Vacation_002.jpg`).
+  - **Find & Replace:** Swap or strip specific words/characters across files with optional case sensitivity.
+  - **Add Text & Clean Up:** Add prefixes/suffixes (with 1-click `{date}` insertion), normalize letter casing, and clean spaces (`_` or `-`).
+- **Crash-Safe & Extension-Safe:** Protects standard, compound (`.tar.gz`), and repeated extensions by default, avoids collisions with unselected files, executes via **2-phase temporary UUID renaming**, and supports **persistent Undo**.
+
+### 3. Portable Encrypted Vaults
+Lock sensitive documents, IDs, or project archives inside portable encrypted folders on your PC, external SSD, or USB flash drive.
+- **Open Any File Seamlessly:**
+  - Images (`png`, `jpg`, `webp`, `gif`), plain text, and **PDFs** open directly inside FileNest in memory with **zero temporary files written to disk**.
+  - Office files (`.docx`, `.pptx`, `.xlsx`), videos, and other formats decrypt into a private per-session `0700` temporary directory (`0600` file permissions on Linux) and are automatically **truncated and deleted** on lock, auto-lock timeout, vault removal, or app exit.
+- **Full Folder Support:** Add entire folders recursively and export them back out with their original folder hierarchy preserved.
+- **Portable Anywhere:** Move a vault folder to a USB drive or another computer running FileNest and re-open it anytime via **Open Existing Vault**.
+- **Owner-Verified Vault Removal:** Removing a vault always requires Argon2id password verification first, letting you choose clearly between **Unlink from List (Keep Files Safe)** or **Delete Vault & All Files Permanently**.
+
+---
+
+## Data Transparency & Security Architecture
+
+FileNest is designed so you can **verify**, not just trust, how your data is handled.
+
+### What FileNest NEVER Does
+- **No Network Calls:** FileNest does not connect to the internet, check external telemetry endpoints, or sync data to any server.
+- **No Tracking or Telemetry:** Zero crash reporters, zero usage analytics, zero advertising IDs.
+- **No Plaintext Secrets on Disk:** Your vault password, PIN, and Recovery Key are never written to disk or logs.
+
+### Cryptographic Design (Vaults)
+| Layer | Implementation | Purpose |
+| :--- | :--- | :--- |
+| **Key Derivation** | **Argon2id** (unique per-vault random salt) | Memory-hard resistance against brute-force and GPU cracking. |
+| **Key Wrapping** | Random **256-bit DEK** wrapped in independent key slots | Allows changing passwords or using the Recovery Key without re-encrypting every file. |
+| **Emergency Access** | **160-bit Offline Recovery Key** | 100% offline spare key shown once on creation; optional atomic `.txt` export (explicitly blocked from saving inside a vault directory). |
+| **File Encryption** | **AES-256-GCM** in **1 MiB chunks** with **AAD** | Authenticated streaming encryption that detects tampering, chunk reordering, or truncation. |
+| **Metadata Privacy** | Encrypted `index.fnvault` + randomized `blobs/<uuid>.fnvault` | Hides original filenames, extensions, and directory trees from anyone inspecting the folder. |
+| **Memory & Temp Hygiene** | **`zeroize`** RAM clearing + `0700`/`0600` session temp cleanup | Wipes decrypted keys from RAM and truncates/deletes any opened temp files upon lock or exit. |
+
+### Exact Local Files Stored by FileNest
+| Location / File | Contents |
+| :--- | :--- |
+| App config directory → `state.json` | UI preferences (language, theme, accent color, auto-lock timeout) and registered vault paths. |
+| App config directory → `history.json` | Persistent Undo log for Smart Folder Organizer and Batch File Renamer operations. |
+| Inside your vault folder → `filenest-vault.json` | Portable cryptographic header (salt, Argon2id parameters, wrapped DEK key slots — no plaintext secrets). |
+| Inside your vault folder → `index.fnvault` | AES-256-GCM encrypted catalog mapping original filenames and folders to encrypted blobs. |
+| Inside your vault folder → `blobs/<uuid>.fnvault` | AES-256-GCM encrypted file payloads. |
+
+> **Important:** When backing up or moving a vault to a USB drive, always copy the **entire vault folder** (`filenest-vault.json`, `index.fnvault`, and `blobs/` together). Never delete or manually rename files inside a vault folder.
+
+### Verifiable Builds & Automated Tests
+- Every release installer is compiled directly from public source via [GitHub Actions](.github/workflows/release.yml) with SHA-256 checksums published alongside each release asset.
+- Core Rust modules are backed by **22 automated unit tests** verifying ciphertext tampering/truncation detection, Argon2id password-gated deletion, `0700` temp cleanup, atomic cross-partition moves, 2-phase safe renaming, and persistent Undo.
+
+---
+
+## Download & Install
+
+Grab the latest pre-built installer from the [**Releases Page**](https://github.com/abatirahman/FileNest/releases/latest):
+
+| Platform | Installer | Size | Notes |
+| :--- | :--- | :---: | :--- |
+| **Windows (x64)** | `FileNest_1.0.0_x64-setup.exe` | ~2.8 MB | Recommended standard Windows installer |
+| **Windows (x64)** | `FileNest_1.0.0_x64_en-US.msi` | ~3.9 MB | Enterprise / MSI installer |
+| **Debian / Ubuntu / Kali** | `FileNest_1.0.0_amd64.deb` | ~5.3 MB | Install with `sudo apt install ./FileNest_1.0.0_amd64.deb` |
+| **Fedora / RHEL** | `FileNest-1.0.0-1.x86_64.rpm` | ~5.3 MB | Install with `sudo dnf install ./FileNest-1.0.0-1.x86_64.rpm` |
+| **Universal Linux** | `FileNest_1.0.0_amd64.AppImage` | ~79.7 MB | `chmod +x FileNest_1.0.0_amd64.AppImage && ./FileNest_1.0.0_amd64.AppImage` |
+
+---
+
+## Build from Source
 
 ### Prerequisites
-- **Rust:** Stable toolchain (`1.80+`)
-- **Node.js:** `v20+` and `npm`
-- **Linux System Libraries (Ubuntu / Debian):**
-  ```bash
-  sudo apt-get update
-  sudo apt-get install -y \
-    libwebkit2gtk-4.1-dev \
-    libayatana-appindicator3-dev \
-    librsvg2-dev \
-    patchelf \
-    rpm
-  ```
-- **Windows:** Microsoft Visual Studio C++ Build Tools & WebView2 Runtime (pre-installed on Windows 10/11).
+- [Node.js](https://nodejs.org/) (v20+)
+- [Rust](https://rustup.rs/) (stable toolchain)
+- [Tauri v2 system prerequisites](https://v2.tauri.app/start/prerequisites/)
 
 ### Commands
-
 ```bash
-# Install frontend dependencies
+git clone [https://github.com/abatirahman/FileNest.git](https://github.com/abatirahman/FileNest.git)
+cd FileNest
 npm install
 
-# Run in desktop development mode
+# Run in development mode
 npm run tauri dev
 
-# Typecheck & build frontend production assets
+# Run frontend typecheck + production build
 npm run build
 
-# Run Rust unit, undo, and cryptographic tamper-detection tests
-cargo test --manifest-path src-tauri/Cargo.toml
-
-# Build native platform installers (.exe/.msi on Windows; .deb/.rpm/.AppImage on Linux)
-npm run tauri build
+# Run Rust unit tests (22 tests)
+cd src-tauri && cargo test
 ```
 
 ---
 
-## Automated Release Pipeline
+## Feedback & Bug Reports
 
-`.github/workflows/release.yml` runs `npm run build` and `cargo test` before building release installers across `windows-latest` and `ubuntu-22.04` via `tauri-apps/tauri-action` whenever a `v*` tag is pushed (e.g. `git tag v1.0.0 && git push origin v1.0.0`) or triggered manually via `workflow_dispatch`.
+Found a bug, edge case, or have an idea to make FileNest better? Open an issue on [**GitHub Issues**](https://github.com/abatirahman/FileNest/issues) — every report helps keep FileNest fast, safe, and reliable.
+
+## License
+
+Released under the **MIT License**.
