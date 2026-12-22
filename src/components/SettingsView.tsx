@@ -202,8 +202,8 @@ export function SettingsView({ config, onUpdate, t }: SettingsViewProps) {
         >
           {t.settings.securitySection}
         </h3>
-        <div className="mt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
+        <div className="mt-3 flex flex-row items-center justify-between gap-5">
+          <div style={{ flex: "1 1 auto", minWidth: 0 }}>
             <label
               htmlFor="auto-lock-select"
               className="block text-[14.5px] font-medium"
@@ -220,7 +220,8 @@ export function SettingsView({ config, onUpdate, t }: SettingsViewProps) {
           </div>
           <select
             id="auto-lock-select"
-            className="fn-select sm:w-48 shrink-0"
+            className="fn-select shrink-0"
+            style={{ width: "160px", flexShrink: 0 }}
             value={config.autoLockMinutes}
             onChange={(e) =>
               onUpdate({ autoLockMinutes: Number(e.target.value) })

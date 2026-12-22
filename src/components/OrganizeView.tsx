@@ -5,6 +5,7 @@ import {
   ArrowRight,
   CheckCircle2,
   FilePlus2,
+  FolderInput,
   FolderOpen,
   RotateCcw,
   Sparkles,
@@ -48,6 +49,7 @@ export function OrganizeView({
   onRefreshUndo,
 }: OrganizeViewProps) {
   const [source, setSource] = useState<OrganizeSource | null>(null);
+  const [destinationFolder, setDestinationFolder] = useState<string>("");
   const [mode, setMode] = useState<OrganizeMode>("by_type");
   const [includeSubfolders, setIncludeSubfolders] = useState<boolean>(false);
   const [conflictStrategy, setConflictStrategy] =
@@ -81,6 +83,7 @@ export function OrganizeView({
   const loadPreview = useCallback(
     async (
       activeSource: OrganizeSource,
+      nextDest: string,
       nextMode: OrganizeMode,
       nextSub: boolean,
       nextConflict: ConflictStrategy
@@ -89,6 +92,7 @@ export function OrganizeView({
       try {
         const res = await previewOrganize({
           source: activeSource,
+          destinationFolder: nextDest.trim() || undefined,
           mode: nextMode,
           includeSubfolders: nextSub,
           conflictStrategy: nextConflict,
@@ -135,9 +139,22 @@ export function OrganizeView({
 
   useEffect(() => {
     if (source) {
-      void loadPreview(source, mode, includeSubfolders, conflictStrategy);
+      void loadPreview(
+        source,
+        destinationFolder,
+        mode,
+        includeSubfolders,
+        conflictStrategy
+      );
     }
-  }, [source, mode, includeSubfolders, conflictStrategy, loadPreview]);
+  }, [
+    source,
+    destinationFolder,
+    mode,
+    includeSubfolders,
+    conflictStrategy,
+    loadPreview,
+  ]);
 
   // Support native drag-and-drop for both files AND folders
   useEffect(() => {
@@ -249,6 +266,14 @@ export function OrganizeView({
     }
   };
 
+  const handleChooseDestination = async () => {
+    const picked = await pickSingleFolder();
+    if (picked) {
+      setBanner(null);
+      setDestinationFolder(picked);
+    }
+  };
+
   const toggleRow = (sourcePath: string) => {
     setSelectedPaths((prev) => {
       const next = new Set(prev);
@@ -298,6 +323,7 @@ export function OrganizeView({
     try {
       const res = await applyOrganize({
         source,
+        destinationFolder: destinationFolder.trim() || undefined,
         mode,
         includeSubfolders,
         conflictStrategy,
@@ -309,7 +335,13 @@ export function OrganizeView({
       });
       await onRefreshUndo();
       resetSelectionOnNextLoadRef.current = true;
-      await loadPreview(source, mode, includeSubfolders, conflictStrategy);
+      await loadPreview(
+        source,
+        destinationFolder,
+        mode,
+        includeSubfolders,
+        conflictStrategy
+      );
     } catch (err) {
       setBanner({ kind: "error", text: String(err) });
     } finally {
@@ -330,7 +362,13 @@ export function OrganizeView({
       await onRefreshUndo();
       resetSelectionOnNextLoadRef.current = true;
       if (source) {
-        await loadPreview(source, mode, includeSubfolders, conflictStrategy);
+        await loadPreview(
+          source,
+          destinationFolder,
+          mode,
+          includeSubfolders,
+          conflictStrategy
+        );
       } else {
         selectNewSource({ kind: "folder", folderPath: lastUndo.targetDir });
       }
@@ -347,14 +385,18 @@ export function OrganizeView({
   const sourceDisplayText = useMemo(() => {
     if (!source) return "";
     if (source.kind === "folder") return source.folderPath;
-    if (preview?.isFolderSource && preview.targetFolder) {
+    if (
+      preview?.isFolderSource &&
+      preview.targetFolder &&
+      !destinationFolder.trim()
+    ) {
       return preview.targetFolder;
     }
     return t.organize.selectedFilesSummary(
       source.filePaths.length,
-      preview?.targetFolder
+      !destinationFolder.trim() ? preview?.targetFolder : undefined
     );
-  }, [source, preview, t.organize]);
+  }, [source, preview, destinationFolder, t.organize]);
 
   const formatCategoryChipLabel = (category: string): string =>
     t.organize.categoryLabels[category] ?? category;
@@ -420,7 +462,7 @@ export function OrganizeView({
         </div>
       )}
 
-      {/* Source Selection & Grouping Options Surface */}
+      {/* Source Selection, Optional Destination Folder & Grouping Options Surface */}
       <section
         className="p-5 rounded-xl flex flex-col gap-4"
         style={{
@@ -429,7 +471,8 @@ export function OrganizeView({
             : "var(--bg-surface)",
         }}
       >
-        <div className="flex flex-col gap-2">
+        {/* Row 1: Source Files or Folder */}
+        <div className="flex flex-col gap-1.5">
           <div
             className="text-[13px] font-medium"
             style={{ color: "var(--text-muted)" }}
@@ -459,7 +502,7 @@ export function OrganizeView({
             </button>
 
             <div
-              className="flex-1 min-w-[220px] min-h-[40px] px-3.5 rounded-lg flex items-center text-[14px] truncate"
+              className="flex-1 min-w-[200px] min-h-[40px] px-3.5 rounded-lg flex items-center text-[14px] truncate"
               style={{
                 backgroundColor: "var(--bg-input)",
                 color: source ? "var(--text-primary)" : "var(--text-muted)",
@@ -483,6 +526,60 @@ export function OrganizeView({
                 className="fn-btn fn-btn-ghost"
               >
                 {t.common.clear}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Row 2: Optional Destination Folder */}
+        <div className="flex flex-col gap-1.5">
+          <div
+            className="text-[13px] font-medium"
+            style={{ color: "var(--text-muted)" }}
+          >
+            {t.organize.destinationLabel}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleChooseDestination}
+              disabled={busy}
+              className="fn-btn fn-btn-secondary"
+            >
+              <FolderInput className="w-4 h-4" />
+              <span>{t.organize.chooseDestination}</span>
+            </button>
+
+            <div
+              className="flex-1 min-w-[200px] min-h-[40px] px-3.5 rounded-lg flex items-center text-[14px] truncate"
+              style={{
+                backgroundColor: "var(--bg-input)",
+                color: destinationFolder
+                  ? "var(--text-primary)"
+                  : "var(--text-muted)",
+                border: "1px solid var(--border-color)",
+              }}
+              title={
+                destinationFolder || t.organize.destinationSameAsSource
+              }
+            >
+              <span className="truncate">
+                {destinationFolder || t.organize.destinationSameAsSource}
+              </span>
+            </div>
+
+            {destinationFolder && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDestinationFolder("");
+                  setBanner(null);
+                }}
+                disabled={busy}
+                className="fn-btn fn-btn-ghost"
+              >
+                {t.organize.resetDestination}
               </button>
             )}
           </div>
@@ -776,7 +873,7 @@ export function OrganizeView({
                               ? "var(--text-muted)"
                               : "var(--text-primary)",
                         }}
-                        title={item.relativeAfter}
+                        title={item.destinationPath ?? item.relativeAfter}
                       >
                         {item.relativeAfter}
                       </td>

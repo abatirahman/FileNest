@@ -14,6 +14,9 @@ export interface TranslationSchema {
     close: string;
     copy: string;
     copied: string;
+    reset: string;
+    verify: string;
+    deletePermanently: string;
     browseFolder: string;
     browseFiles: string;
     selectAll: string;
@@ -36,6 +39,10 @@ export interface TranslationSchema {
     noFolderSelected: string;
     dropHint: string;
     selectedFilesSummary: (count: number, folderName?: string) => string;
+    destinationLabel: string;
+    destinationSameAsSource: string;
+    chooseDestination: string;
+    resetDestination: string;
     modeLabel: string;
     modeByType: string;
     modeByDate: string;
@@ -77,6 +84,9 @@ export interface TranslationSchema {
     tabNewName: string;
     tabFindReplace: string;
     tabAddClean: string;
+    tabNewNameDesc: string;
+    tabFindReplaceDesc: string;
+    tabAddCleanDesc: string;
     newBaseNameLabel: string;
     newBaseNamePlaceholder: string;
     newNameAutoNumberHint: string;
@@ -91,6 +101,7 @@ export interface TranslationSchema {
     suffixLabel: string;
     prefixPlaceholder: string;
     suffixPlaceholder: string;
+    insertDateButton: string;
     dateTokenHint: string;
     numberingTitle: string;
     enableNumbering: string;
@@ -147,6 +158,17 @@ export interface TranslationSchema {
     recoverAccess: string;
     changePassword: string;
     removeFromList: string;
+    manageRemoveTitle: string;
+    manageRemoveVerifyBody: string;
+    verifyPasswordButton: string;
+    manageRemoveChooseBody: string;
+    removeFromListChoice: string;
+    removeFromListDesc: string;
+    deleteVaultDiskChoice: string;
+    deleteVaultDiskDesc: string;
+    missingVaultRemoveBody: string;
+    vaultRemovedFromListSuccess: string;
+    vaultDeletedFromDiskSuccess: string;
     vaultNameLabel: string;
     vaultNamePlaceholder: string;
     vaultLocationLabel: string;
@@ -174,12 +196,18 @@ export interface TranslationSchema {
     recoveryKeyInputLabel: string;
     recoveryKeyPlaceholder: string;
     addFiles: string;
+    addFolder: string;
     dropFilesHint: string;
+    doubleClickHint: string;
     deleteOriginalAfterLock: string;
+    openFile: string;
     exportSelected: string;
+    exportSelectedCount: (count: number) => string;
     exportFile: string;
     previewFile: string;
     deleteFile: string;
+    confirmDeleteFileTitle: string;
+    confirmDeleteFileBody: (fileName: string) => string;
     emptyVault: string;
     colName: string;
     colSize: string;
@@ -190,6 +218,7 @@ export interface TranslationSchema {
     autoLockedNotice: string;
     filesAddedSuccess: (count: number) => string;
     filesExportedSuccess: (count: number) => string;
+    fileDeletedSuccess: string;
     passwordChangedSuccess: string;
     passwordMismatch: string;
     passwordTooShort: string;
@@ -232,6 +261,9 @@ export const translations: Record<Language, TranslationSchema> = {
       close: "Close",
       copy: "Copy",
       copied: "Copied",
+      reset: "Reset",
+      verify: "Verify",
+      deletePermanently: "Delete Permanently",
       browseFolder: "Select Folder",
       browseFiles: "Select Files",
       selectAll: "Select All",
@@ -259,6 +291,10 @@ export const translations: Record<Language, TranslationSchema> = {
         folderName
           ? `${count} ${count === 1 ? "file" : "files"} selected in ${folderName}`
           : `${count} ${count === 1 ? "file" : "files"} selected`,
+      destinationLabel: "Destination Folder",
+      destinationSameAsSource: "Same as source folder",
+      chooseDestination: "Choose Destination",
+      resetDestination: "Reset",
       modeLabel: "Group Files By",
       modeByType: "File Type (Images, Documents, Videos...)",
       modeByDate: "Modified Date (YYYY-MM)",
@@ -320,6 +356,12 @@ export const translations: Record<Language, TranslationSchema> = {
       tabNewName: "New Name",
       tabFindReplace: "Find & Replace",
       tabAddClean: "Add Text & Clean Up",
+      tabNewNameDesc:
+        "Replaces the entire file name with a brand-new name (automatically numbered when multiple files are selected).",
+      tabFindReplaceDesc:
+        "Finds specific words or characters inside existing file names and replaces or removes them.",
+      tabAddCleanDesc:
+        "Keeps original file names intact while adding a prefix/suffix or cleaning up letter case and spaces.",
       newBaseNameLabel: "New File Name",
       newBaseNamePlaceholder: "e.g. Vacation or Sanim",
       newNameAutoNumberHint:
@@ -335,8 +377,9 @@ export const translations: Record<Language, TranslationSchema> = {
       suffixLabel: "Suffix (at end)",
       prefixPlaceholder: "e.g. {date}_",
       suffixPlaceholder: "e.g. _final",
+      insertDateButton: "+ Date",
       dateTokenHint:
-        "Tip: Use {date} to insert each file's modified date (YYYY-MM-DD).",
+        "Click + Date to insert each file's modified date (YYYY-MM-DD) automatically.",
       numberingTitle: "Auto Numbering",
       enableNumbering: "Add sequence numbers",
       startAt: "Start number",
@@ -400,7 +443,24 @@ export const translations: Record<Language, TranslationSchema> = {
       lock: "Lock",
       recoverAccess: "Use Recovery Key",
       changePassword: "Change Password",
-      removeFromList: "Remove from List",
+      removeFromList: "Remove or Delete Vault",
+      manageRemoveTitle: "Remove or Delete Vault",
+      manageRemoveVerifyBody:
+        "Enter this vault's Password or PIN to verify ownership before removing or deleting it.",
+      verifyPasswordButton: "Verify Password",
+      manageRemoveChooseBody:
+        "Password verified. Choose how you want to remove this vault:",
+      removeFromListChoice: "Remove from FileNest list",
+      removeFromListDesc:
+        "Keeps the encrypted vault folder safely on disk so you can re-open it anytime.",
+      deleteVaultDiskChoice: "Delete vault permanently from disk",
+      deleteVaultDiskDesc:
+        "Permanently deletes this vault folder and all encrypted files inside it. Cannot be undone.",
+      missingVaultRemoveBody:
+        "This vault folder is no longer present at its recorded path on disk. Remove this entry from your FileNest list?",
+      vaultRemovedFromListSuccess:
+        "Vault removed from list (encrypted folder kept safely on disk).",
+      vaultDeletedFromDiskSuccess: "Vault permanently deleted from disk.",
       vaultNameLabel: "Vault Name",
       vaultNamePlaceholder: "e.g. Personal, Taxes, Work",
       vaultLocationLabel: "Vault Folder Location",
@@ -445,26 +505,38 @@ export const translations: Record<Language, TranslationSchema> = {
       recoveryKeyInputLabel: "Recovery Key",
       recoveryKeyPlaceholder: "Enter your Recovery Key",
       addFiles: "Add Files",
-      dropFilesHint: "Drop files here to lock them inside this vault",
+      addFolder: "Add Folder",
+      dropFilesHint:
+        "Drop files or folders here to lock them inside this vault",
+      doubleClickHint:
+        "Tip: Click Open or double-click any row to view or open a file.",
       deleteOriginalAfterLock:
         "Delete original source file after locking completes",
-      exportSelected: "Export All / Selected",
-      exportFile: "Export",
+      openFile: "Open",
+      exportSelected: "Download / Export",
+      exportSelectedCount: (count) =>
+        count > 0 ? `Download / Export (${count})` : "Download / Export",
+      exportFile: "Download / Export",
       previewFile: "Preview",
       deleteFile: "Delete",
-      emptyVault: "This vault is empty. Click Add Files or drop files here.",
+      confirmDeleteFileTitle: "Delete File Permanently?",
+      confirmDeleteFileBody: (fileName) =>
+        `Permanently delete "${fileName}" from this encrypted vault? This action cannot be undone.`,
+      emptyVault:
+        "This vault is empty. Click Add Files, Add Folder, or drop items here.",
       colName: "File Name",
       colSize: "Size",
       colAdded: "Date Added",
       colActions: "Actions",
       previewModalTitle: "In-App File Preview",
       previewUnsupported:
-        "Preview is available for images, text documents, and PDFs. Export this file to open it in another app.",
+        "Preview is available for images, text documents, and PDFs. Use Open to launch in your default app.",
       autoLockedNotice: "Vaults were automatically locked due to inactivity.",
       filesAddedSuccess: (count) =>
         `Locked ${count} ${count === 1 ? "file" : "files"} into vault.`,
       filesExportedSuccess: (count) =>
         `Exported ${count} ${count === 1 ? "file" : "files"} to folder.`,
+      fileDeletedSuccess: "File permanently deleted from vault.",
       passwordChangedSuccess: "Vault password updated.",
       passwordMismatch: "Passwords do not match.",
       passwordTooShort: "Please enter at least 4 characters.",
@@ -514,6 +586,9 @@ export const translations: Record<Language, TranslationSchema> = {
       close: "Tutup",
       copy: "Salin",
       copied: "Tersalin",
+      reset: "Atur Ulang",
+      verify: "Verifikasi",
+      deletePermanently: "Hapus Permanen",
       browseFolder: "Pilih Folder",
       browseFiles: "Pilih File Tertentu",
       selectAll: "Pilih Semua",
@@ -541,6 +616,10 @@ export const translations: Record<Language, TranslationSchema> = {
         folderName
           ? `${count} file dipilih di ${folderName}`
           : `${count} file dipilih`,
+      destinationLabel: "Folder Tujuan",
+      destinationSameAsSource: "Sama dengan folder asal",
+      chooseDestination: "Pilih Tujuan",
+      resetDestination: "Atur Ulang",
       modeLabel: "Kelompokkan Berdasarkan",
       modeByType: "Jenis File (Gambar, Dokumen, Video...)",
       modeByDate: "Tanggal Diubah (YYYY-MM)",
@@ -596,6 +675,12 @@ export const translations: Record<Language, TranslationSchema> = {
       tabNewName: "Nama Baru",
       tabFindReplace: "Cari & Ganti",
       tabAddClean: "Tambah Teks & Rapikan",
+      tabNewNameDesc:
+        "Mengganti seluruh nama file dengan nama dasar baru (otomatis diberi nomor urut jika memilih lebih dari 1 file).",
+      tabFindReplaceDesc:
+        "Mencari kata atau karakter tertentu pada nama file lama lalu mengganti atau menghapusnya.",
+      tabAddCleanDesc:
+        "Mempertahankan nama asli file sambil menambah teks di awal/akhir atau merapikan huruf dan spasi.",
       newBaseNameLabel: "Nama File Baru",
       newBaseNamePlaceholder: "mis. Liburan atau Sanim",
       newNameAutoNumberHint:
@@ -611,8 +696,9 @@ export const translations: Record<Language, TranslationSchema> = {
       suffixLabel: "Akhiran (di akhir)",
       prefixPlaceholder: "mis. {date}_",
       suffixPlaceholder: "mis. _final",
+      insertDateButton: "+ Tanggal",
       dateTokenHint:
-        "Tips: Gunakan {date} untuk menyisipkan tanggal file (YYYY-MM-DD).",
+        "Klik + Tanggal untuk menyisipkan tanggal file (YYYY-MM-DD) secara otomatis.",
       numberingTitle: "Penomoran Otomatis",
       enableNumbering: "Tambahkan nomor urut",
       startAt: "Mulai nomor",
@@ -671,7 +757,25 @@ export const translations: Record<Language, TranslationSchema> = {
       lock: "Kunci",
       recoverAccess: "Gunakan Kunci Pemulihan",
       changePassword: "Ubah Kata Sandi",
-      removeFromList: "Hapus dari Daftar",
+      removeFromList: "Hapus Brankas",
+      manageRemoveTitle: "Hapus Brankas",
+      manageRemoveVerifyBody:
+        "Masukkan Kata Sandi atau PIN brankas ini untuk verifikasi kepemilikan sebelum menghapus.",
+      verifyPasswordButton: "Verifikasi Kata Sandi",
+      manageRemoveChooseBody:
+        "Kata sandi terverifikasi. Pilih tindakan penghapusan yang diinginkan:",
+      removeFromListChoice: "Hapus dari daftar FileNest",
+      removeFromListDesc:
+        "Folder brankas terenkripsi tetap tersimpan aman di komputer dan bisa dibuka lagi kapan saja.",
+      deleteVaultDiskChoice: "Hapus brankas permanen dari penyimpanan",
+      deleteVaultDiskDesc:
+        "Menghapus permanen folder brankas beserta seluruh file terenkripsi di dalamnya. Tidak dapat dibatalkan.",
+      missingVaultRemoveBody:
+        "Folder brankas ini sudah tidak ditemukan di lokasi penyimpanan. Hapus dari daftar FileNest?",
+      vaultRemovedFromListSuccess:
+        "Brankas dihapus dari daftar (folder terenkripsi tetap aman di penyimpanan).",
+      vaultDeletedFromDiskSuccess:
+        "Brankas berhasil dihapus permanen dari penyimpanan.",
       vaultNameLabel: "Nama Brankas",
       vaultNamePlaceholder: "mis. Pribadi, Dokumen Kerja",
       vaultLocationLabel: "Lokasi Folder Brankas",
@@ -716,27 +820,38 @@ export const translations: Record<Language, TranslationSchema> = {
       recoveryKeyInputLabel: "Kunci Pemulihan",
       recoveryKeyPlaceholder: "Masukkan Kunci Pemulihan Anda",
       addFiles: "Tambah File",
-      dropFilesHint: "Tarik file ke sini untuk menguncinya ke dalam brankas",
+      addFolder: "Tambah Folder",
+      dropFilesHint:
+        "Tarik file atau folder ke sini untuk menguncinya ke dalam brankas",
+      doubleClickHint:
+        "Tips: Klik Buka atau klik dua kali baris mana saja untuk membuka file.",
       deleteOriginalAfterLock:
         "Hapus file asli setelah berhasil dikunci ke brankas",
-      exportSelected: "Keluarkan File Terpilih",
-      exportFile: "Keluarkan",
+      openFile: "Buka",
+      exportSelected: "Unduh / Keluarkan",
+      exportSelectedCount: (count) =>
+        count > 0 ? `Unduh / Keluarkan (${count})` : "Unduh / Keluarkan",
+      exportFile: "Unduh / Keluarkan",
       previewFile: "Pratinjau",
       deleteFile: "Hapus",
+      confirmDeleteFileTitle: "Hapus File Secara Permanen?",
+      confirmDeleteFileBody: (fileName) =>
+        `Hapus permanen "${fileName}" dari brankas terenkripsi ini? Tindakan ini tidak dapat dibatalkan.`,
       emptyVault:
-        "Brankas ini masih kosong. Klik Tambah File atau tarik file ke sini.",
+        "Brankas ini masih kosong. Klik Tambah File, Tambah Folder, atau tarik item ke sini.",
       colName: "Nama File",
       colSize: "Ukuran",
       colAdded: "Tanggal Masuk",
       colActions: "Tindakan",
       previewModalTitle: "Pratinjau File",
       previewUnsupported:
-        "Pratinjau tersedia untuk gambar, dokumen teks, dan PDF. Keluarkan file ini untuk membukanya di aplikasi lain.",
+        "Pratinjau tersedia untuk gambar, dokumen teks, dan PDF. Klik Buka untuk membuka di aplikasi bawaan.",
       autoLockedNotice: "Brankas dikunci otomatis karena tidak ada aktivitas.",
       filesAddedSuccess: (count) =>
         `Berhasil mengunci ${count} file ke dalam brankas.`,
       filesExportedSuccess: (count) =>
         `Berhasil mengeluarkan ${count} file ke folder tujuan.`,
+      fileDeletedSuccess: "File berhasil dihapus permanen dari brankas.",
       passwordChangedSuccess: "Kata sandi brankas berhasil diperbarui.",
       passwordMismatch: "Konfirmasi kata sandi tidak cocok.",
       passwordTooShort: "Masukkan minimal 4 karakter.",

@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   AlertTriangle,
   ArrowRight,
+  CalendarPlus,
   CheckCircle2,
   FilePenLine,
   FilePlus2,
@@ -52,6 +53,23 @@ function createDefaultRules(): RenameRules {
     spaceMode: "keep",
     preserveExtension: true,
     autoResolveConflicts: false,
+  };
+}
+
+/**
+ * Clears active rule text/transform inputs after a successful rename batch
+ * so the Live Preview never double-stacks prefixes/suffixes or stays falsely active.
+ */
+function clearPostApplyInputs(prev: RenameRules): RenameRules {
+  return {
+    ...prev,
+    newBaseName: "",
+    findText: "",
+    replaceText: "",
+    prefix: "",
+    suffix: "",
+    caseMode: "keep",
+    spaceMode: "keep",
   };
 }
 
@@ -116,6 +134,8 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
 
   const allSourcePathsRef = useRef<string[]>([]);
   const headerCheckboxRef = useRef<HTMLInputElement | null>(null);
+  const prefixInputRef = useRef<HTMLInputElement | null>(null);
+  const suffixInputRef = useRef<HTMLInputElement | null>(null);
 
   const effectiveRules = useMemo(
     () => buildEffectiveRules(activeTab, rules),
@@ -259,6 +279,33 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
     setExcludedPaths(new Set(preview.items.map((i) => i.sourcePath)));
   };
 
+  const insertDateToken = (field: "prefix" | "suffix") => {
+    const token = "{date}";
+    const inputEl =
+      field === "prefix" ? prefixInputRef.current : suffixInputRef.current;
+    const currentVal = rules[field];
+
+    if (
+      inputEl &&
+      typeof inputEl.selectionStart === "number" &&
+      typeof inputEl.selectionEnd === "number"
+    ) {
+      const start = inputEl.selectionStart;
+      const end = inputEl.selectionEnd;
+      const nextVal =
+        currentVal.slice(0, start) + token + currentVal.slice(end);
+      setRules((prev) => ({ ...prev, [field]: nextVal }));
+      const nextCursor = start + token.length;
+      window.requestAnimationFrame(() => {
+        inputEl.focus();
+        inputEl.setSelectionRange(nextCursor, nextCursor);
+      });
+    } else {
+      setRules((prev) => ({ ...prev, [field]: `${prev[field]}${token}` }));
+      inputEl?.focus();
+    }
+  };
+
   const handleApply = async () => {
     if (!source || !preview || !preview.canApply) return;
     setBusy(true);
@@ -276,6 +323,11 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
         rules: effectiveRules,
         selectedPaths,
       });
+
+      const clearedDraft = clearPostApplyInputs(rules);
+      const clearedEffective = buildEffectiveRules(activeTab, clearedDraft);
+      setRules(clearedDraft);
+
       setBanner({
         kind: "success",
         text: t.rename.appliedSuccess(res.renamedCount),
@@ -297,9 +349,14 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
           return `${dir}${item.newName}`;
         });
         allSourcePathsRef.current = updatedPaths;
-        setSource({ kind: "files", filePaths: updatedPaths });
+        const nextSource: RenameSource = {
+          kind: "files",
+          filePaths: updatedPaths,
+        };
+        setSource(nextSource);
+        await runPreview(nextSource, clearedEffective, excludedPaths);
       } else {
-        await runPreview(source, effectiveRules, excludedPaths);
+        await runPreview(source, clearedEffective, excludedPaths);
       }
     } catch (err) {
       setBanner({ kind: "error", text: String(err) });
@@ -342,11 +399,26 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
     (preview?.conflictCount ?? 0) + (preview?.invalidCount ?? 0);
   const readyCount = preview?.changedCount ?? 0;
 
-  const modeTabs: Array<{ id: RenameMode; label: string }> = [
-    { id: "new_name", label: t.rename.tabNewName },
-    { id: "find_replace", label: t.rename.tabFindReplace },
-    { id: "add_clean", label: t.rename.tabAddClean },
+  const modeTabs: Array<{ id: RenameMode; label: string; desc: string }> = [
+    {
+      id: "new_name",
+      label: t.rename.tabNewName,
+      desc: t.rename.tabNewNameDesc,
+    },
+    {
+      id: "find_replace",
+      label: t.rename.tabFindReplace,
+      desc: t.rename.tabFindReplaceDesc,
+    },
+    {
+      id: "add_clean",
+      label: t.rename.tabAddClean,
+      desc: t.rename.tabAddCleanDesc,
+    },
   ];
+
+  const activeModeMeta =
+    modeTabs.find((m) => m.id === activeTab) ?? modeTabs[0];
 
   return (
     <div className="fn-view-enter max-w-5xl mx-auto py-6 px-6 flex flex-col gap-5">
@@ -481,35 +553,48 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
         className="p-5 rounded-xl flex flex-col gap-4"
         style={{ backgroundColor: "var(--bg-surface)" }}
       >
-        {/* Mode Tabs */}
-        <div
-          role="tablist"
-          aria-label={t.rename.rulesHeading}
-          className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-1 rounded-xl"
-          style={{
-            backgroundColor: "var(--bg-input)",
-            border: "1px solid var(--border-color)",
-          }}
-        >
-          {modeTabs.map((tab) => {
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setActiveTab(tab.id)}
-                className="min-h-[40px] px-4 rounded-lg text-[14px] font-medium cursor-pointer transition-opacity"
-                style={{
-                  backgroundColor: isActive ? "var(--accent)" : "transparent",
-                  color: isActive ? "var(--accent-fg)" : "var(--text-secondary)",
-                }}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        {/* Mode Tabs + 1-Line Active Mode Description */}
+        <div className="flex flex-col gap-2">
+          <div
+            role="tablist"
+            aria-label={t.rename.rulesHeading}
+            className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-1 rounded-xl"
+            style={{
+              backgroundColor: "var(--bg-input)",
+              border: "1px solid var(--border-color)",
+            }}
+          >
+            {modeTabs.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`min-h-[40px] px-4 rounded-lg text-[14px] cursor-pointer transition-opacity ${
+                    isActive ? "font-semibold" : "font-medium"
+                  }`}
+                  style={{
+                    backgroundColor: isActive ? "var(--accent)" : "transparent",
+                    color: isActive
+                      ? "var(--accent-fg)"
+                      : "var(--text-secondary)",
+                  }}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <p
+            className="m-0 text-[13.5px]"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            {activeModeMeta.desc}
+          </p>
         </div>
 
         {/* Mode 1: New Name (Default) */}
@@ -649,7 +734,7 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
         {/* Mode 3: Add Text & Clean Up */}
         {activeTab === "add_clean" && (
           <div className="flex flex-col gap-3.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               <div>
                 <label
                   htmlFor="rename-prefix-input"
@@ -658,14 +743,26 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
                 >
                   {t.rename.prefixLabel}
                 </label>
-                <input
-                  id="rename-prefix-input"
-                  type="text"
-                  className="fn-input"
-                  placeholder={t.rename.prefixPlaceholder}
-                  value={rules.prefix}
-                  onChange={(e) => updateRule("prefix", e.target.value)}
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={prefixInputRef}
+                    id="rename-prefix-input"
+                    type="text"
+                    className="fn-input flex-1 min-w-0"
+                    placeholder={t.rename.prefixPlaceholder}
+                    value={rules.prefix}
+                    onChange={(e) => updateRule("prefix", e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => insertDateToken("prefix")}
+                    className="fn-btn fn-btn-secondary shrink-0 px-3 text-[13px]"
+                    title={t.rename.dateTokenHint}
+                  >
+                    <CalendarPlus className="w-3.5 h-3.5" />
+                    <span>{t.rename.insertDateButton}</span>
+                  </button>
+                </div>
               </div>
 
               <div>
@@ -676,14 +773,26 @@ export function RenameView({ t, lastUndo, onRefreshUndo }: RenameViewProps) {
                 >
                   {t.rename.suffixLabel}
                 </label>
-                <input
-                  id="rename-suffix-input"
-                  type="text"
-                  className="fn-input"
-                  placeholder={t.rename.suffixPlaceholder}
-                  value={rules.suffix}
-                  onChange={(e) => updateRule("suffix", e.target.value)}
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={suffixInputRef}
+                    id="rename-suffix-input"
+                    type="text"
+                    className="fn-input flex-1 min-w-0"
+                    placeholder={t.rename.suffixPlaceholder}
+                    value={rules.suffix}
+                    onChange={(e) => updateRule("suffix", e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => insertDateToken("suffix")}
+                    className="fn-btn fn-btn-secondary shrink-0 px-3 text-[13px]"
+                    title={t.rename.dateTokenHint}
+                  >
+                    <CalendarPlus className="w-3.5 h-3.5" />
+                    <span>{t.rename.insertDateButton}</span>
+                  </button>
+                </div>
               </div>
             </div>
 

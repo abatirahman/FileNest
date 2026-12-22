@@ -1,5 +1,8 @@
 use crate::atomic::{atomic_write_bytes, atomic_write_json};
-use crate::safety::{VAULT_INDEX_FILE, VAULT_MARKER_FILE};
+use crate::safety::{
+    is_inside_vault, is_vault_dir, should_exclude_dir, should_exclude_file, validate_safe_filename,
+    validate_target_directory, VAULT_INDEX_FILE, VAULT_MARKER_FILE,
+};
 use crate::state::{KnownVaultRef, StateStore};
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
@@ -17,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
+use walkdir::WalkDir;
 use zeroize::{Zeroize, Zeroizing};
 
 pub const CHUNK_SIZE: usize = 1024 * 1024; // 1 MiB streaming chunks
@@ -114,10 +118,50 @@ pub struct VaultDetail {
     pub entries: Vec<VaultEntry>,
 }
 
+fn create_private_temp_dir(dir: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true).mode(0o700);
+        builder
+            .create(dir)
+            .map_err(|e| format!("Failed creating private temporary folder: {}", e))?;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("Failed setting private permissions on temporary folder: {}", e))?;
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir_all(dir)
+            .map_err(|e| format!("Failed creating private temporary folder: {}", e))?;
+    }
+    Ok(())
+}
+
+fn best_effort_remove_temp_file(path: &Path) {
+    if path.is_file() {
+        let _ = OpenOptions::new().write(true).truncate(true).open(path);
+        let _ = fs::remove_file(path);
+    }
+}
+
 struct UnlockedSession {
     vault_path: PathBuf,
     dek: Zeroizing<[u8; 32]>,
     last_activity: Instant,
+    temp_session_dir: Option<PathBuf>,
+    temp_opened_files: Vec<PathBuf>,
+}
+
+impl Drop for UnlockedSession {
+    fn drop(&mut self) {
+        for temp_file in self.temp_opened_files.drain(..) {
+            best_effort_remove_temp_file(&temp_file);
+        }
+        if let Some(ref dir) = self.temp_session_dir {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
 }
 
 pub struct VaultSessionManager {
@@ -152,6 +196,8 @@ impl VaultSessionManager {
                     vault_path,
                     dek,
                     last_activity: Instant::now(),
+                    temp_session_dir: None,
+                    temp_opened_files: Vec::new(),
                 },
             );
         }
@@ -172,6 +218,66 @@ impl VaultSessionManager {
         Ok((session.vault_path.clone(), session.dek.clone()))
     }
 
+    /// Clones DEK and ensures a private `0700` per-session temporary directory exists for external opens.
+    pub fn obtain_dek_and_temp_dir(
+        &self,
+        vault_id: &str,
+    ) -> Result<(PathBuf, Zeroizing<[u8; 32]>, PathBuf), String> {
+        let mut guard = self
+            .sessions
+            .lock()
+            .map_err(|_| "Vault session lock poisoned.".to_string())?;
+
+        let session = guard
+            .get_mut(vault_id)
+            .ok_or_else(|| "Vault is locked. Please unlock it first.".to_string())?;
+
+        let temp_root = match &session.temp_session_dir {
+            Some(existing) => {
+                if !existing.exists() {
+                    create_private_temp_dir(existing)?;
+                }
+                existing.clone()
+            }
+            None => {
+                let dir = std::env::temp_dir()
+                    .join(format!("filenest-session-{}", Uuid::new_v4().simple()));
+                create_private_temp_dir(&dir)?;
+                session.temp_session_dir = Some(dir.clone());
+                dir
+            }
+        };
+
+        session.last_activity = Instant::now();
+        Ok((session.vault_path.clone(), session.dek.clone(), temp_root))
+    }
+
+    /// Tracks a decrypted temporary file inside the active session so it is automatically wiped
+    /// when the vault locks or FileNest exits. Cleans up immediately if the vault locked mid-open.
+    pub fn register_temp_file(
+        &self,
+        vault_id: &str,
+        temp_file: PathBuf,
+        entry_temp_dir: &Path,
+    ) -> Result<(), String> {
+        let mut guard = self
+            .sessions
+            .lock()
+            .map_err(|_| "Vault session lock poisoned.".to_string())?;
+
+        if let Some(session) = guard.get_mut(vault_id) {
+            session.last_activity = Instant::now();
+            if !session.temp_opened_files.contains(&temp_file) {
+                session.temp_opened_files.push(temp_file);
+            }
+            Ok(())
+        } else {
+            best_effort_remove_temp_file(&temp_file);
+            let _ = fs::remove_dir_all(entry_temp_dir);
+            Err("Vault was locked while opening the file.".to_string())
+        }
+    }
+
     pub fn touch(&self, vault_id: &str) {
         if let Ok(mut guard) = self.sessions.lock() {
             if let Some(s) = guard.get_mut(vault_id) {
@@ -180,7 +286,7 @@ impl VaultSessionManager {
         }
     }
 
-    /// Removes and zeroizes a specific vault's DEK from RAM.
+    /// Removes and zeroizes a specific vault's DEK from RAM and deletes all session temp files.
     pub fn lock_vault(&self, vault_id: &str) -> bool {
         if let Ok(mut guard) = self.sessions.lock() {
             return guard.remove(vault_id).is_some();
@@ -188,14 +294,14 @@ impl VaultSessionManager {
         false
     }
 
-    /// Zeroizes and drops all unlocked vault DEKs in RAM.
+    /// Zeroizes and drops all unlocked vault DEKs in RAM and cleans up all session temp files.
     pub fn lock_all(&self) {
         if let Ok(mut guard) = self.sessions.lock() {
             guard.clear();
         }
     }
 
-    /// Locks any sessions inactive for `>= timeout`, returning the locked vault IDs.
+    /// Locks any sessions inactive for `>= timeout`, returning the locked vault IDs (and cleaning up their temp files).
     pub fn sweep_expired(&self, timeout: Duration) -> Vec<String> {
         let mut expired = Vec::new();
         if let Ok(mut guard) = self.sessions.lock() {
@@ -1133,8 +1239,156 @@ pub fn recover_vault_with_key(
     })
 }
 
-/// Encrypts one or more files into the unlocked vault in 1 MiB streaming chunks.
-/// If `delete_source` is true, verifies full decrypted stream integrity on disk before removing source.
+/// Verifies a vault's Password/PIN via Argon2id key-slot unwrapping without unlocking or modifying state.
+pub fn verify_vault_password(
+    vault_id: &str,
+    password: &str,
+    state_store: &StateStore,
+) -> Result<(), String> {
+    let vault_ref = state_store
+        .snapshot()
+        .known_vaults
+        .into_iter()
+        .find(|v| v.id == vault_id)
+        .ok_or_else(|| "Vault not found in your list.".to_string())?;
+
+    let vault_dir = PathBuf::from(&vault_ref.path);
+    let header = read_vault_header(&vault_dir)?;
+    if header.vault_id != vault_id {
+        return Err("Vault identifier does not match configuration.".to_string());
+    }
+
+    let pwd_bytes = Zeroizing::new(password.as_bytes().to_vec());
+    let _dek = unwrap_dek(
+        &header.password_slot,
+        &pwd_bytes,
+        &header.kdf,
+        &password_slot_aad(vault_id),
+    )?;
+
+    Ok(())
+}
+
+/// Removes a vault from FileNest's known list (keeping the encrypted folder intact on disk).
+/// Strictly verifies the vault's Password/PIN via Argon2id whenever the vault exists on disk.
+pub fn remove_known_vault_verified(
+    vault_id: &str,
+    password: &str,
+    state_store: &StateStore,
+    sessions: &VaultSessionManager,
+) -> Result<Vec<VaultSummary>, String> {
+    let vault_ref = state_store
+        .snapshot()
+        .known_vaults
+        .into_iter()
+        .find(|v| v.id == vault_id)
+        .ok_or_else(|| "Vault not found in your list.".to_string())?;
+
+    let vault_dir = PathBuf::from(&vault_ref.path);
+    if vault_dir.join(VAULT_MARKER_FILE).exists() {
+        verify_vault_password(vault_id, password, state_store)?;
+    }
+
+    sessions.lock_vault(vault_id);
+    state_store.remove_known_vault(vault_id)?;
+    Ok(list_known_vaults(state_store, sessions))
+}
+
+/// Permanently deletes an entire encrypted vault folder from disk after verifying Password/PIN via Argon2id.
+pub fn delete_vault_permanently_verified(
+    vault_id: &str,
+    password: &str,
+    state_store: &StateStore,
+    sessions: &VaultSessionManager,
+) -> Result<Vec<VaultSummary>, String> {
+    let vault_ref = state_store
+        .snapshot()
+        .known_vaults
+        .into_iter()
+        .find(|v| v.id == vault_id)
+        .ok_or_else(|| "Vault not found in your list.".to_string())?;
+
+    let vault_dir = PathBuf::from(&vault_ref.path);
+    if !vault_dir.exists() || !is_vault_dir(&vault_dir) {
+        return Err("Selected folder is missing or is not a valid FileNest vault.".to_string());
+    }
+
+    let sym = fs::symlink_metadata(&vault_dir)
+        .map_err(|e| format!("Cannot inspect vault folder: {}", e))?;
+    if sym.file_type().is_symlink() {
+        return Err("Refusing to delete a symbolic link directory.".to_string());
+    }
+
+    let canonical_dir = fs::canonicalize(&vault_dir)
+        .map_err(|e| format!("Cannot resolve vault folder path: {}", e))?;
+    let header = read_vault_header(&canonical_dir)?;
+    if header.vault_id != vault_id {
+        return Err("Vault identifier mismatch.".to_string());
+    }
+
+    let pwd_bytes = Zeroizing::new(password.as_bytes().to_vec());
+    let dek = unwrap_dek(
+        &header.password_slot,
+        &pwd_bytes,
+        &header.kdf,
+        &password_slot_aad(vault_id),
+    )?;
+
+    // Also authenticate the encrypted manifest with the unwrapped DEK before permanent removal
+    let _ = read_encrypted_index(&canonical_dir, vault_id, &dek)?;
+
+    sessions.lock_vault(vault_id);
+
+    fs::remove_dir_all(&canonical_dir)
+        .map_err(|e| format!("Failed deleting vault folder from disk: {}", e))?;
+
+    state_store.remove_known_vault(vault_id)?;
+    Ok(list_known_vaults(state_store, sessions))
+}
+
+fn build_normalized_relative_name(folder_name: &str, rel_sub: &Path) -> Result<String, String> {
+    validate_safe_filename(folder_name)?;
+    let mut parts: Vec<String> = vec![folder_name.to_string()];
+    for comp in rel_sub.components() {
+        match comp {
+            std::path::Component::Normal(os) => {
+                let seg = os
+                    .to_str()
+                    .ok_or_else(|| "Unsupported file or folder name encoding.".to_string())?;
+                validate_safe_filename(seg)?;
+                parts.push(seg.to_string());
+            }
+            _ => {
+                return Err("Unsupported relative path component inside folder.".to_string());
+            }
+        }
+    }
+    Ok(parts.join("/"))
+}
+
+fn resolve_safe_export_relative_path(original_name: &str) -> Result<PathBuf, String> {
+    let mut rel = PathBuf::new();
+    let mut count = 0usize;
+    for seg in original_name.split(|c| c == '/' || c == '\\') {
+        if seg.is_empty() {
+            continue;
+        }
+        if seg == "." || seg == ".." {
+            return Err("Blocked unsafe relative path traversal in vault entry.".to_string());
+        }
+        validate_safe_filename(seg)?;
+        rel.push(seg);
+        count += 1;
+    }
+    if count == 0 {
+        return Err("Vault entry has an empty file name.".to_string());
+    }
+    Ok(rel)
+}
+
+/// Encrypts one or more files OR folders into the unlocked vault in 1 MiB streaming chunks,
+/// preserving relative folder paths (e.g. `Project/Docs/report.docx`) for folder ingestion.
+/// If `delete_source` is true, verifies full decrypted stream integrity on disk before removing originals.
 pub fn add_files_to_vault(
     vault_id: &str,
     file_paths: &[String],
@@ -1142,31 +1396,108 @@ pub fn add_files_to_vault(
     sessions: &VaultSessionManager,
 ) -> Result<Vec<VaultEntry>, String> {
     let (vault_dir, dek) = sessions.obtain_dek(vault_id)?;
+    let vault_canon = fs::canonicalize(&vault_dir).unwrap_or_else(|_| vault_dir.clone());
     let mut index = read_encrypted_index(&vault_dir, vault_id, &dek)?;
     let blobs_dir = vault_dir.join("blobs");
     fs::create_dir_all(&blobs_dir)
         .map_err(|e| format!("Failed preparing vault blobs directory: {}", e))?;
 
-    let mut pending_source_deletions: Vec<PathBuf> = Vec::new();
+    let mut targets_to_ingest: Vec<(PathBuf, String)> = Vec::new();
+    let mut dirs_to_cleanup: Vec<PathBuf> = Vec::new();
 
     for raw_path in file_paths {
-        let src = PathBuf::from(raw_path.trim());
+        let trimmed = raw_path.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let src = PathBuf::from(trimmed);
         let meta = fs::symlink_metadata(&src)
             .map_err(|e| format!("Cannot read '{}': {}", src.display(), e))?;
-        if meta.file_type().is_symlink() || !meta.is_file() {
+        if meta.file_type().is_symlink() {
             continue;
         }
 
-        // Never ingest a vault's own internal files
-        if src.starts_with(&vault_dir) {
-            return Err("Cannot add a vault's own internal storage files into itself.".to_string());
+        let src_canon = fs::canonicalize(&src)
+            .map_err(|e| format!("Cannot resolve '{}': {}", src.display(), e))?;
+
+        // Never ingest a vault's own internal files, another vault, or a parent directory containing this vault
+        if src_canon.starts_with(&vault_canon)
+            || vault_canon.starts_with(&src_canon)
+            || is_inside_vault(&src_canon)
+        {
+            return Err(
+                "Cannot lock a FileNest vault folder (or a parent folder containing this vault) inside itself."
+                    .to_string(),
+            );
         }
 
-        let original_name = src
-            .file_name()
-            .and_then(|n| n.to_str())
-            .ok_or_else(|| "Unsupported file name encoding.".to_string())?
-            .to_string();
+        if meta.is_file() {
+            let original_name = src_canon
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| "Unsupported file name encoding.".to_string())?
+                .to_string();
+            validate_safe_filename(&original_name)?;
+            targets_to_ingest.push((src_canon, original_name));
+        } else if meta.is_dir() {
+            let valid_folder = validate_target_directory(&src_canon.to_string_lossy())?;
+            let folder_name = valid_folder
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| "Unsupported folder name encoding.".to_string())?
+                .to_string();
+            validate_safe_filename(&folder_name)?;
+
+            if delete_source {
+                dirs_to_cleanup.push(valid_folder.clone());
+            }
+
+            let mut iter = WalkDir::new(&valid_folder).follow_links(false).into_iter();
+            while let Some(entry_res) = iter.next() {
+                let entry = match entry_res {
+                    Ok(e) => e,
+                    Err(_) => continue,
+                };
+                if entry.depth() == 0 {
+                    continue;
+                }
+                let p = entry.path();
+                if entry.file_type().is_symlink() {
+                    if p.is_dir() {
+                        iter.skip_current_dir();
+                    }
+                    continue;
+                }
+                if entry.file_type().is_dir() {
+                    if should_exclude_dir(p) {
+                        iter.skip_current_dir();
+                        continue;
+                    }
+                    if delete_source {
+                        dirs_to_cleanup.push(p.to_path_buf());
+                    }
+                    continue;
+                }
+                if should_exclude_file(p) {
+                    continue;
+                }
+                let rel_sub = match p.strip_prefix(&valid_folder) {
+                    Ok(r) => r,
+                    Err(_) => continue,
+                };
+                let rel_vault_name = build_normalized_relative_name(&folder_name, rel_sub)?;
+                targets_to_ingest.push((p.to_path_buf(), rel_vault_name));
+            }
+        }
+    }
+
+    let mut pending_source_deletions: Vec<PathBuf> = Vec::new();
+
+    for (src_file, original_name) in targets_to_ingest {
+        let meta = match fs::symlink_metadata(&src_file) {
+            Ok(m) if m.is_file() && !m.file_type().is_symlink() => m,
+            _ => continue,
+        };
 
         let modified_iso = meta
             .modified()
@@ -1178,7 +1509,7 @@ pub fn add_files_to_vault(
         let blob_path = blobs_dir.join(format!("{}.fnvault", entry_uuid));
 
         let encrypted_size =
-            encrypt_file_streaming(&src, &blob_path, vault_id, entry_uuid, &dek)?;
+            encrypt_file_streaming(&src_file, &blob_path, vault_id, entry_uuid, &dek)?;
 
         // Verify round-trip authenticated decryption to `io::sink()` before trusting blob
         let mut sink = std::io::sink();
@@ -1203,7 +1534,7 @@ pub fn add_files_to_vault(
         write_encrypted_index(&vault_dir, &dek, &index)?;
 
         if delete_source {
-            pending_source_deletions.push(src);
+            pending_source_deletions.push(src_file);
         }
     }
 
@@ -1212,8 +1543,100 @@ pub fn add_files_to_vault(
         let _ = fs::remove_file(&src);
     }
 
+    if delete_source && !dirs_to_cleanup.is_empty() {
+        dirs_to_cleanup.sort_by(|a, b| b.components().count().cmp(&a.components().count()));
+        for dir in dirs_to_cleanup {
+            if dir.is_dir() {
+                let _ = fs::remove_dir(&dir);
+            }
+        }
+    }
+
     sessions.touch(vault_id);
     Ok(index.entries)
+}
+
+/// Decrypts any vault entry into a private per-session `0700` temporary directory (`0600` file on Unix)
+/// and tracks it inside `VaultSessionManager` so it is automatically wiped when the vault locks or app exits.
+pub fn prepare_vault_entry_temp_open(
+    vault_id: &str,
+    entry_id: &str,
+    sessions: &VaultSessionManager,
+) -> Result<PathBuf, String> {
+    let (vault_dir, dek, session_temp_root) = sessions.obtain_dek_and_temp_dir(vault_id)?;
+    let index = read_encrypted_index(&vault_dir, vault_id, &dek)?;
+
+    let entry = index
+        .entries
+        .iter()
+        .find(|e| e.id == entry_id)
+        .ok_or_else(|| "File entry not found in vault.".to_string())?;
+
+    let entry_uuid =
+        Uuid::parse_str(&entry.id).map_err(|_| "Invalid vault entry identifier.".to_string())?;
+    let blob_path = vault_dir
+        .join("blobs")
+        .join(format!("{}.fnvault", entry.id));
+
+    let raw_leaf = entry
+        .original_name
+        .rsplit(|c| c == '/' || c == '\\')
+        .next()
+        .unwrap_or("vault_file");
+    let leaf_name = if validate_safe_filename(raw_leaf).is_ok() {
+        raw_leaf.to_string()
+    } else {
+        match Path::new(raw_leaf).extension().and_then(|e| e.to_str()) {
+            Some(ext) if !ext.is_empty() => format!("vault_file.{}", ext),
+            _ => "vault_file".to_string(),
+        }
+    };
+
+    let entry_temp_dir = session_temp_root.join(&entry.id);
+    create_private_temp_dir(&entry_temp_dir)?;
+
+    let final_temp_file = entry_temp_dir.join(&leaf_name);
+    let staging_tmp =
+        entry_temp_dir.join(format!(".filenest_open_{}.tmp", Uuid::new_v4().simple()));
+
+    let decrypt_res = (|| -> Result<(), String> {
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let out_file = opts
+            .open(&staging_tmp)
+            .map_err(|e| format!("Failed creating temporary preview file: {}", e))?;
+        let mut writer = BufWriter::with_capacity(CHUNK_SIZE, out_file);
+
+        decrypt_blob_to_writer(&blob_path, vault_id, entry_uuid, &dek, &mut writer)?;
+
+        writer
+            .flush()
+            .map_err(|e| format!("Failed flushing temporary file: {}", e))?;
+        let inner = writer
+            .into_inner()
+            .map_err(|_| "Failed finalizing temporary file.".to_string())?;
+        inner
+            .sync_all()
+            .map_err(|e| format!("Failed syncing temporary file: {}", e))?;
+        drop(inner);
+
+        fs::rename(&staging_tmp, &final_temp_file)
+            .map_err(|e| format!("Failed preparing temporary file for opening: {}", e))?;
+        Ok(())
+    })();
+
+    if let Err(err) = decrypt_res {
+        let _ = fs::remove_file(&staging_tmp);
+        return Err(err);
+    }
+
+    sessions.register_temp_file(vault_id, final_temp_file.clone(), &entry_temp_dir)?;
+    Ok(final_temp_file)
 }
 
 /// Decrypts an entry strictly into an in-memory buffer for zero-temp-file UI preview.
@@ -1321,8 +1744,21 @@ pub fn export_vault_entries(
             .join("blobs")
             .join(format!("{}.fnvault", entry.id));
 
-        let final_dest = non_colliding_export_path(dest_dir, &entry.original_name);
-        let tmp_dest = dest_dir.join(format!(".filenest_exp_{}.tmp", Uuid::new_v4().simple()));
+        let rel_path = resolve_safe_export_relative_path(&entry.original_name)?;
+        let target_parent = match rel_path.parent() {
+            Some(p) if !p.as_os_str().is_empty() => dest_dir.join(p),
+            _ => dest_dir.to_path_buf(),
+        };
+        fs::create_dir_all(&target_parent)
+            .map_err(|e| format!("Failed creating export subfolder '{}': {}", target_parent.display(), e))?;
+        let leaf_name = rel_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| "Invalid exported file name.".to_string())?;
+
+        let final_dest = non_colliding_export_path(&target_parent, leaf_name);
+        let tmp_dest =
+            target_parent.join(format!(".filenest_exp_{}.tmp", Uuid::new_v4().simple()));
 
         let export_res = (|| -> Result<(), String> {
             let out_file = OpenOptions::new()
@@ -1568,5 +2004,110 @@ mod tests {
         let expired = sessions.sweep_expired(Duration::from_millis(0));
         assert_eq!(expired, vec![vault_id.clone()]);
         assert!(!sessions.is_unlocked(&vault_id));
+    }
+
+    #[test]
+    fn folder_ingestion_temp_open_cleanup_and_password_gated_vault_deletion() {
+        let app_dir = tempdir().unwrap();
+        let store = StateStore::load_or_init(app_dir.path()).unwrap();
+        let sessions = VaultSessionManager::new();
+
+        let vault_root = tempdir().unwrap();
+        let created = create_vault(
+            "ProjectVault",
+            vault_root.path(),
+            "strong-pin-7788",
+            &store,
+            &sessions,
+        )
+        .expect("create vault");
+        let vault_id = created.vault.id.clone();
+        let vault_path = PathBuf::from(&created.vault.path);
+
+        // 1. Ingest a whole nested folder (`ClientDeck/Q4/slides.pptx` + `ClientDeck/summary.docx`)
+        let work_tmp = tempdir().unwrap();
+        let client_folder = work_tmp.path().join("ClientDeck");
+        fs::create_dir_all(client_folder.join("Q4")).unwrap();
+        fs::write(
+            client_folder.join("Q4").join("slides.pptx"),
+            b"pptx-binary-slides",
+        )
+        .unwrap();
+        fs::write(client_folder.join("summary.docx"), b"docx-binary-summary").unwrap();
+
+        let entries = add_files_to_vault(
+            &vault_id,
+            &[client_folder.to_string_lossy().to_string()],
+            false,
+            &sessions,
+        )
+        .expect("add folder");
+        assert_eq!(entries.len(), 2);
+
+        let pptx_entry = entries
+            .iter()
+            .find(|e| e.original_name == "ClientDeck/Q4/slides.pptx")
+            .expect("relative folder path preserved");
+
+        // 2. Decrypt non-previewable `.pptx` to private session temp dir and verify auto-cleanup on lock
+        let temp_open_path =
+            prepare_vault_entry_temp_open(&vault_id, &pptx_entry.id, &sessions).expect("temp open");
+        assert!(temp_open_path.exists());
+        assert_eq!(
+            temp_open_path.file_name().unwrap().to_string_lossy(),
+            "slides.pptx"
+        );
+        assert_eq!(fs::read(&temp_open_path).unwrap(), b"pptx-binary-slides");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let parent_mode = fs::metadata(temp_open_path.parent().unwrap())
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(parent_mode, 0o700);
+        }
+
+        // Export folder entries and verify relative folder hierarchy is recreated on disk
+        let export_root = tempdir().unwrap();
+        let exported_count =
+            export_vault_entries(&vault_id, &[], export_root.path(), &sessions).expect("export");
+        assert_eq!(exported_count, 2);
+        assert_eq!(
+            fs::read(
+                export_root
+                    .path()
+                    .join("ClientDeck")
+                    .join("Q4")
+                    .join("slides.pptx")
+            )
+            .unwrap(),
+            b"pptx-binary-slides"
+        );
+        assert_eq!(
+            fs::read(export_root.path().join("ClientDeck").join("summary.docx")).unwrap(),
+            b"docx-binary-summary"
+        );
+
+        // Locking vault must automatically wipe and delete the decrypted temp file & folder!
+        assert!(sessions.lock_vault(&vault_id));
+        assert!(!temp_open_path.exists());
+
+        // 3. Password-protected vault removal & permanent deletion
+        assert!(verify_vault_password(&vault_id, "wrong-pin", &store).is_err());
+        assert!(remove_known_vault_verified(&vault_id, "wrong-pin", &store, &sessions).is_err());
+        assert!(
+            delete_vault_permanently_verified(&vault_id, "wrong-pin", &store, &sessions).is_err()
+        );
+        assert!(vault_path.exists());
+
+        // Valid password allows permanent deletion from disk
+        let remaining =
+            delete_vault_permanently_verified(&vault_id, "strong-pin-7788", &store, &sessions)
+                .expect("verified permanent delete");
+        assert!(remaining.is_empty());
+        assert!(!vault_path.exists());
     }
 }

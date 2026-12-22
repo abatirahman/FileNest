@@ -16,12 +16,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::ipc::Response;
-use tauri::{Emitter, Manager, RunEvent, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use tauri_plugin_opener::OpenerExt;
 use vault::{
     add_files_to_vault, change_vault_password, create_vault, delete_vault_entry,
-    export_vault_entries, get_unlocked_vault_detail, list_known_vaults, open_existing_vault,
-    preview_vault_entry_in_memory, recover_vault_with_key, unlock_vault, VaultCreateResponse,
-    VaultDetail, VaultEntry, VaultSessionManager, VaultSummary,
+    delete_vault_permanently_verified, export_vault_entries, get_unlocked_vault_detail,
+    list_known_vaults, open_existing_vault, prepare_vault_entry_temp_open,
+    preview_vault_entry_in_memory, recover_vault_with_key, remove_known_vault_verified,
+    unlock_vault, verify_vault_password, VaultCreateResponse, VaultDetail, VaultEntry,
+    VaultSessionManager, VaultSummary,
 };
 use zeroize::Zeroizing;
 
@@ -173,13 +176,45 @@ fn vault_lock_cmd(ctx: State<'_, AppContext>, vault_id: String) -> Result<bool, 
 }
 
 #[tauri::command]
-fn vault_remove_known_cmd(
+async fn vault_verify_password_cmd(
     ctx: State<'_, AppContext>,
     vault_id: String,
+    password: String,
+) -> Result<(), String> {
+    let store = Arc::clone(&ctx.state_store);
+    tokio::task::spawn_blocking(move || verify_vault_password(&vault_id, &password, &store))
+        .await
+        .map_err(|e| format!("Vault verification worker failed: {}", e))?
+}
+
+#[tauri::command]
+async fn vault_remove_known_cmd(
+    ctx: State<'_, AppContext>,
+    vault_id: String,
+    password: String,
 ) -> Result<Vec<VaultSummary>, String> {
-    ctx.vault_sessions.lock_vault(&vault_id);
-    ctx.state_store.remove_known_vault(&vault_id)?;
-    Ok(list_known_vaults(&ctx.state_store, &ctx.vault_sessions))
+    let store = Arc::clone(&ctx.state_store);
+    let sessions = Arc::clone(&ctx.vault_sessions);
+    tokio::task::spawn_blocking(move || {
+        remove_known_vault_verified(&vault_id, &password, &store, &sessions)
+    })
+    .await
+    .map_err(|e| format!("Vault remove worker failed: {}", e))?
+}
+
+#[tauri::command]
+async fn vault_delete_permanently_cmd(
+    ctx: State<'_, AppContext>,
+    vault_id: String,
+    password: String,
+) -> Result<Vec<VaultSummary>, String> {
+    let store = Arc::clone(&ctx.state_store);
+    let sessions = Arc::clone(&ctx.vault_sessions);
+    tokio::task::spawn_blocking(move || {
+        delete_vault_permanently_verified(&vault_id, &password, &store, &sessions)
+    })
+    .await
+    .map_err(|e| format!("Vault delete worker failed: {}", e))?
 }
 
 #[tauri::command]
@@ -242,6 +277,25 @@ async fn vault_preview_bytes_cmd(
     .map_err(|e| format!("Preview worker failed: {}", e))??;
 
     Ok(Response::new(bytes))
+}
+
+#[tauri::command]
+async fn vault_open_external_cmd(
+    app: AppHandle,
+    ctx: State<'_, AppContext>,
+    vault_id: String,
+    entry_id: String,
+) -> Result<(), String> {
+    let sessions = Arc::clone(&ctx.vault_sessions);
+    let temp_path = tokio::task::spawn_blocking(move || {
+        prepare_vault_entry_temp_open(&vault_id, &entry_id, &sessions)
+    })
+    .await
+    .map_err(|e| format!("External open worker failed: {}", e))??;
+
+    app.opener()
+        .open_path(temp_path.to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| format!("Failed opening file with default application: {}", e))
 }
 
 #[tauri::command]
@@ -381,11 +435,14 @@ pub fn run() {
             vault_unlock_cmd,
             vault_get_detail_cmd,
             vault_lock_cmd,
+            vault_verify_password_cmd,
             vault_remove_known_cmd,
+            vault_delete_permanently_cmd,
             vault_change_password_cmd,
             vault_recover_cmd,
             vault_add_files_cmd,
             vault_preview_bytes_cmd,
+            vault_open_external_cmd,
             vault_export_cmd,
             vault_delete_entry_cmd,
             vault_touch_activity_cmd,

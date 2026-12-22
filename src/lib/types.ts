@@ -58,6 +58,7 @@ export type OrganizeSource =
 export interface OrganizeRequest {
   source?: OrganizeSource;
   folderPath?: string;
+  destinationFolder?: string;
   mode: OrganizeMode;
   includeSubfolders: boolean;
   conflictStrategy: ConflictStrategy;

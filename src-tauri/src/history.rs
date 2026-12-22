@@ -1,4 +1,4 @@
-use crate::atomic::atomic_write_json;
+use crate::atomic::{atomic_write_json, move_file_safe};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -224,7 +224,7 @@ impl HistoryStore {
             staged.push((current_to, tmp_path, restore_from));
         }
 
-        // Phase 2: Move staged files back to original `from` paths
+        // Phase 2: Move staged files back to original `from` paths (supports cross-partition restore)
         let mut finalized: Vec<(PathBuf, PathBuf, PathBuf)> = Vec::with_capacity(staged.len());
         for (orig_to, tmp_path, restore_from) in staged {
             if let Some(parent) = restore_from.parent() {
@@ -233,22 +233,22 @@ impl HistoryStore {
             if restore_from.exists() {
                 // Should never happen due to Phase 1 vacating all moved files
                 for (done_orig_to, done_tmp, done_from) in finalized.into_iter().rev() {
-                    let _ = fs::rename(&done_from, &done_tmp);
-                    let _ = fs::rename(&done_tmp, &done_orig_to);
+                    let _ = move_file_safe(&done_from, &done_tmp);
+                    let _ = move_file_safe(&done_tmp, &done_orig_to);
                 }
-                let _ = fs::rename(&tmp_path, &orig_to);
+                let _ = move_file_safe(&tmp_path, &orig_to);
                 return Err(format!(
                     "Undo aborted to avoid overwriting '{}'.",
                     restore_from.display()
                 ));
             }
 
-            if let Err(e) = fs::rename(&tmp_path, &restore_from) {
+            if let Err(e) = move_file_safe(&tmp_path, &restore_from) {
                 for (done_orig_to, done_tmp, done_from) in finalized.into_iter().rev() {
-                    let _ = fs::rename(&done_from, &done_tmp);
-                    let _ = fs::rename(&done_tmp, &done_orig_to);
+                    let _ = move_file_safe(&done_from, &done_tmp);
+                    let _ = move_file_safe(&done_tmp, &done_orig_to);
                 }
-                let _ = fs::rename(&tmp_path, &orig_to);
+                let _ = move_file_safe(&tmp_path, &orig_to);
                 return Err(format!("Undo failed while restoring files: {}", e));
             }
 

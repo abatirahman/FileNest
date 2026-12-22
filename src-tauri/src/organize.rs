@@ -1,3 +1,4 @@
+use crate::atomic::move_file_safe;
 use crate::history::{BatchKind, HistoryStore, RecordedMove};
 use crate::safety::{
     is_inside_vault, should_exclude_dir, should_exclude_file, validate_target_directory,
@@ -43,6 +44,8 @@ pub struct OrganizeRequest {
     pub source: Option<OrganizeSource>,
     #[serde(default)]
     pub folder_path: String,
+    #[serde(default)]
+    pub destination_folder: Option<String>,
     pub mode: OrganizeMode,
     #[serde(default)]
     pub include_subfolders: bool,
@@ -402,8 +405,13 @@ fn build_selected_filter(selected_paths: &Option<Vec<String>>) -> Option<HashSet
 }
 
 pub fn preview_organize(req: &OrganizeRequest) -> Result<OrganizePreview, String> {
-    let (display_root, is_folder_source, mut candidate_files, skipped_protected_count) =
+    let (source_display_root, is_folder_source, mut candidate_files, skipped_protected_count) =
         collect_organize_candidates(req)?;
+
+    let custom_dest_root: Option<PathBuf> = match &req.destination_folder {
+        Some(raw) if !raw.trim().is_empty() => Some(validate_target_directory(raw)?),
+        _ => None,
+    };
 
     if let Some(selected_set) = build_selected_filter(&req.selected_paths) {
         candidate_files.retain(|(file_path, _)| {
@@ -439,14 +447,16 @@ pub fn preview_organize(req: &OrganizeRequest) -> Result<OrganizePreview, String
             OrganizeMode::ByDate => classify_file_date(&file_path),
         };
 
-        let dest_dir = file_root.join(&category);
+        let target_base = custom_dest_root.as_ref().unwrap_or(&file_root);
+        let dest_dir = target_base.join(&category);
 
         // Skip files already sitting directly inside their target category subfolder,
-        // or explicitly picked from inside a folder already named after `category`.
+        // or explicitly picked from inside a folder already named after `category` when no custom destination is set.
         if file_path.parent() == Some(dest_dir.as_path()) {
             continue;
         }
-        if !is_folder_source
+        if custom_dest_root.is_none()
+            && !is_folder_source
             && file_root
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -456,7 +466,7 @@ pub fn preview_organize(req: &OrganizeRequest) -> Result<OrganizePreview, String
             continue;
         }
 
-        let format_rel = |p: &Path| -> String {
+        let format_rel_before = |p: &Path| -> String {
             if single_common_root {
                 p.strip_prefix(&file_root)
                     .unwrap_or(p)
@@ -470,7 +480,21 @@ pub fn preview_organize(req: &OrganizeRequest) -> Result<OrganizePreview, String
             }
         };
 
-        let rel_before = format_rel(&file_path);
+        let format_rel_after = |p: &Path| -> String {
+            if custom_dest_root.is_some() || single_common_root {
+                p.strip_prefix(target_base)
+                    .unwrap_or(p)
+                    .to_string_lossy()
+                    .to_string()
+            } else if let Some(root_name) = target_base.file_name().and_then(|n| n.to_str()) {
+                let inner = p.strip_prefix(target_base).unwrap_or(p).to_string_lossy();
+                format!("{}/{}", root_name, inner)
+            } else {
+                p.to_string_lossy().to_string()
+            }
+        };
+
+        let rel_before = format_rel_before(&file_path);
 
         let ideal_dest = dest_dir.join(&file_name);
         let ideal_key = normalize_collision_key(&ideal_dest);
@@ -479,7 +503,7 @@ pub fn preview_organize(req: &OrganizeRequest) -> Result<OrganizePreview, String
             conflict_count += 1;
             match req.conflict_strategy {
                 ConflictStrategy::Skip => {
-                    let rel_after = format_rel(&ideal_dest);
+                    let rel_after = format_rel_after(&ideal_dest);
                     items.push(OrganizePreviewItem {
                         source_path: file_path.to_string_lossy().to_string(),
                         relative_before: rel_before,
@@ -494,7 +518,7 @@ pub fn preview_organize(req: &OrganizeRequest) -> Result<OrganizePreview, String
                     let resolved =
                         next_available_destination(&dest_dir, &file_name, &reserved_targets);
                     reserved_targets.insert(normalize_collision_key(&resolved));
-                    let rel_after = format_rel(&resolved);
+                    let rel_after = format_rel_after(&resolved);
                     planned_move_count += 1;
                     items.push(OrganizePreviewItem {
                         source_path: file_path.to_string_lossy().to_string(),
@@ -509,7 +533,7 @@ pub fn preview_organize(req: &OrganizeRequest) -> Result<OrganizePreview, String
             }
         } else {
             reserved_targets.insert(ideal_key);
-            let rel_after = format_rel(&ideal_dest);
+            let rel_after = format_rel_after(&ideal_dest);
             planned_move_count += 1;
             items.push(OrganizePreviewItem {
                 source_path: file_path.to_string_lossy().to_string(),
@@ -523,8 +547,10 @@ pub fn preview_organize(req: &OrganizeRequest) -> Result<OrganizePreview, String
         }
     }
 
+    let effective_target_folder = custom_dest_root.unwrap_or(source_display_root);
+
     Ok(OrganizePreview {
-        target_folder: display_root.to_string_lossy().to_string(),
+        target_folder: effective_target_folder.to_string_lossy().to_string(),
         is_folder_source,
         items,
         planned_move_count,
@@ -589,14 +615,7 @@ pub fn apply_organize(
             ));
         }
 
-        fs::rename(&src, &dst).map_err(|e| {
-            format!(
-                "Failed moving '{}' to '{}': {}",
-                src.display(),
-                dst.display(),
-                e
-            )
-        })?;
+        move_file_safe(&src, &dst)?;
 
         completed_moves.push(RecordedMove {
             from: src.to_string_lossy().to_string(),
@@ -656,6 +675,7 @@ mod tests {
         let req = OrganizeRequest {
             source: None,
             folder_path: root.to_string_lossy().to_string(),
+            destination_folder: None,
             mode: OrganizeMode::ByType,
             include_subfolders: true,
             conflict_strategy: ConflictStrategy::Rename,
@@ -715,6 +735,7 @@ mod tests {
                 folder_path: root.to_string_lossy().to_string(),
             }),
             folder_path: String::new(),
+            destination_folder: None,
             mode: OrganizeMode::ByDate,
             include_subfolders: false,
             conflict_strategy: ConflictStrategy::Skip,
@@ -759,6 +780,7 @@ mod tests {
                 ],
             }),
             folder_path: String::new(),
+            destination_folder: None,
             mode: OrganizeMode::ByType,
             include_subfolders: false,
             conflict_strategy: ConflictStrategy::Rename,
@@ -792,5 +814,70 @@ mod tests {
         assert_eq!(undone.restored_files, 2);
         assert!(f_doc.exists());
         assert!(f_img.exists());
+    }
+
+    #[test]
+    fn organizes_into_custom_destination_rejects_vault_target_and_undoes_to_original_source() {
+        let app_dir = tempdir().unwrap();
+        let history = HistoryStore::load_or_init(app_dir.path()).unwrap();
+
+        let src_tmp = tempdir().unwrap();
+        let dst_tmp = tempdir().unwrap();
+        let src_dir = src_tmp.path().join("MessyDownloads");
+        let dst_dir = dst_tmp.path().join("SortedArchive");
+        fs::create_dir_all(&src_dir).unwrap();
+        fs::create_dir_all(&dst_dir).unwrap();
+
+        let src_pdf = src_dir.join("tax_2026.pdf");
+        let src_jpg = src_dir.join("family.jpg");
+        fs::write(&src_pdf, b"pdf-content").unwrap();
+        fs::write(&src_jpg, b"jpg-content").unwrap();
+
+        // Targeting a vault directory as destination must be rejected by safety validation
+        let vault_dest = dst_tmp.path().join("LockedVault");
+        fs::create_dir_all(&vault_dest).unwrap();
+        fs::write(vault_dest.join(VAULT_MARKER_FILE), b"{}").unwrap();
+        let unsafe_req = OrganizeRequest {
+            source: Some(OrganizeSource::Folder {
+                folder_path: src_dir.to_string_lossy().to_string(),
+            }),
+            folder_path: String::new(),
+            destination_folder: Some(vault_dest.to_string_lossy().to_string()),
+            mode: OrganizeMode::ByType,
+            include_subfolders: false,
+            conflict_strategy: ConflictStrategy::Rename,
+            selected_paths: None,
+        };
+        assert!(preview_organize(&unsafe_req).is_err());
+
+        // Valid custom destination organizes into SortedArchive/{Documents,Images}
+        let valid_req = OrganizeRequest {
+            destination_folder: Some(dst_dir.to_string_lossy().to_string()),
+            ..unsafe_req
+        };
+        let preview = preview_organize(&valid_req).expect("custom dest preview");
+        assert_eq!(preview.planned_move_count, 2);
+
+        let applied = apply_organize(&valid_req, &history).expect("custom dest apply");
+        assert_eq!(applied.moved_count, 2);
+        assert!(!src_pdf.exists());
+        assert!(!src_jpg.exists());
+        assert_eq!(
+            fs::read(dst_dir.join("Documents").join("tax_2026.pdf")).unwrap(),
+            b"pdf-content"
+        );
+        assert_eq!(
+            fs::read(dst_dir.join("Images").join("family.jpg")).unwrap(),
+            b"jpg-content"
+        );
+
+        // Undo restores files back across folders to their original `MessyDownloads` source paths
+        // and cleans up newly created empty category directories in `SortedArchive`!
+        let undone = history.undo_latest(BatchKind::Organize).expect("custom dest undo");
+        assert_eq!(undone.restored_files, 2);
+        assert_eq!(fs::read(&src_pdf).unwrap(), b"pdf-content");
+        assert_eq!(fs::read(&src_jpg).unwrap(), b"jpg-content");
+        assert!(!dst_dir.join("Documents").exists());
+        assert!(!dst_dir.join("Images").exists());
     }
 }

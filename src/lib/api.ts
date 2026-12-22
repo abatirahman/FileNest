@@ -146,10 +146,31 @@ export async function vaultLock(vaultId: string): Promise<boolean> {
   return invoke<boolean>("vault_lock_cmd", { vaultId });
 }
 
+export async function vaultVerifyPassword(
+  vaultId: string,
+  password: string
+): Promise<void> {
+  return invoke<void>("vault_verify_password_cmd", { vaultId, password });
+}
+
 export async function vaultRemoveKnown(
-  vaultId: string
+  vaultId: string,
+  password: string
 ): Promise<VaultSummary[]> {
-  return invoke<VaultSummary[]>("vault_remove_known_cmd", { vaultId });
+  return invoke<VaultSummary[]>("vault_remove_known_cmd", {
+    vaultId,
+    password,
+  });
+}
+
+export async function vaultDeletePermanently(
+  vaultId: string,
+  password: string
+): Promise<VaultSummary[]> {
+  return invoke<VaultSummary[]>("vault_delete_permanently_cmd", {
+    vaultId,
+    password,
+  });
 }
 
 export async function vaultChangePassword(
@@ -193,6 +214,13 @@ export async function vaultPreviewBytes(
   entryId: string
 ): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>("vault_preview_bytes_cmd", { vaultId, entryId });
+}
+
+export async function vaultOpenExternal(
+  vaultId: string,
+  entryId: string
+): Promise<void> {
+  return invoke<void>("vault_open_external_cmd", { vaultId, entryId });
 }
 
 export async function vaultExport(
