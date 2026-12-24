@@ -1369,7 +1369,7 @@ fn build_normalized_relative_name(folder_name: &str, rel_sub: &Path) -> Result<S
 fn resolve_safe_export_relative_path(original_name: &str) -> Result<PathBuf, String> {
     let mut rel = PathBuf::new();
     let mut count = 0usize;
-    for seg in original_name.split(|c| c == '/' || c == '\\') {
+    for seg in original_name.split(['/', '\\']) {
         if seg.is_empty() {
             continue;
         }
@@ -1544,7 +1544,7 @@ pub fn add_files_to_vault(
     }
 
     if delete_source && !dirs_to_cleanup.is_empty() {
-        dirs_to_cleanup.sort_by(|a, b| b.components().count().cmp(&a.components().count()));
+        dirs_to_cleanup.sort_by_key(|a| std::cmp::Reverse(a.components().count()));
         for dir in dirs_to_cleanup {
             if dir.is_dir() {
                 let _ = fs::remove_dir(&dir);
@@ -1580,7 +1580,7 @@ pub fn prepare_vault_entry_temp_open(
 
     let raw_leaf = entry
         .original_name
-        .rsplit(|c| c == '/' || c == '\\')
+        .rsplit(['/', '\\'])
         .next()
         .unwrap_or("vault_file");
     let leaf_name = if validate_safe_filename(raw_leaf).is_ok() {

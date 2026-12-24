@@ -38,8 +38,11 @@ export function SettingsView({ config, onUpdate, t }: SettingsViewProps) {
 
       {/* Language Section */}
       <section
-        className="p-5 rounded-xl"
-        style={{ backgroundColor: "var(--bg-surface)" }}
+        className="p-5 rounded-xl border"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-color)",
+        }}
       >
         <h3
           className="text-[15px] font-semibold m-0"
@@ -73,6 +76,9 @@ export function SettingsView({ config, onUpdate, t }: SettingsViewProps) {
                     ? "var(--accent)"
                     : "var(--bg-elevated)",
                   color: selected ? "var(--accent-fg)" : "var(--text-primary)",
+                  border: selected
+                    ? "1px solid transparent"
+                    : "1px solid var(--border-color)",
                 }}
               >
                 <span>{item.label}</span>
@@ -85,8 +91,11 @@ export function SettingsView({ config, onUpdate, t }: SettingsViewProps) {
 
       {/* Appearance & Accent Section (Zero WCAG badges, zero raw #hex badges) */}
       <section
-        className="p-5 rounded-xl"
-        style={{ backgroundColor: "var(--bg-surface)" }}
+        className="p-5 rounded-xl border"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-color)",
+        }}
       >
         <h3
           className="text-[15px] font-semibold m-0"
@@ -121,6 +130,9 @@ export function SettingsView({ config, onUpdate, t }: SettingsViewProps) {
                     ? "var(--accent)"
                     : "var(--bg-elevated)",
                   color: selected ? "var(--accent-fg)" : "var(--text-primary)",
+                  border: selected
+                    ? "1px solid transparent"
+                    : "1px solid var(--border-color)",
                 }}
               >
                 <span>{mode.label}</span>
@@ -156,6 +168,9 @@ export function SettingsView({ config, onUpdate, t }: SettingsViewProps) {
                     color: isSelected
                       ? "var(--accent-fg)"
                       : "var(--text-primary)",
+                    border: isSelected
+                      ? "1px solid transparent"
+                      : "1px solid var(--border-color)",
                   }}
                 >
                   <span
@@ -193,8 +208,11 @@ export function SettingsView({ config, onUpdate, t }: SettingsViewProps) {
 
       {/* Auto-lock Section */}
       <section
-        className="p-5 rounded-xl"
-        style={{ backgroundColor: "var(--bg-surface)" }}
+        className="p-5 rounded-xl border"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-color)",
+        }}
       >
         <h3
           className="text-[15px] font-semibold m-0"
@@ -238,8 +256,11 @@ export function SettingsView({ config, onUpdate, t }: SettingsViewProps) {
 
       {/* Local Operation Guarantee */}
       <section
-        className="p-5 rounded-xl"
-        style={{ backgroundColor: "var(--bg-surface)" }}
+        className="p-5 rounded-xl border"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-color)",
+        }}
       >
         <h3
           className="text-[15px] font-semibold m-0"

@@ -1633,10 +1633,13 @@ export function VaultsView({ t }: VaultsViewProps) {
                     style={{
                       backgroundColor: vault.unlocked
                         ? "var(--status-success-bg)"
-                        : "var(--bg-elevated)",
+                        : "var(--bg-app)",
                       color: vault.unlocked
                         ? "var(--status-success)"
                         : "var(--text-secondary)",
+                      border: vault.unlocked
+                        ? "1px solid transparent"
+                        : "1px solid var(--border-color)",
                     }}
                   >
                     {vault.unlocked

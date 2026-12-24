@@ -2,6 +2,9 @@
   "name": "filenest",
   "private": true,
   "version": "1.0.0",
+  "description": "Lightweight local folder organizer, batch renamer, and encrypted multi-vault file locker",
+  "license": "MIT",
+  "repository": "https://github.com/abatirahman/FileNest",
   "type": "module",
   "scripts": {
     "dev": "vite",

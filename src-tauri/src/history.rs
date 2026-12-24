@@ -258,7 +258,7 @@ impl HistoryStore {
         // Clean up empty directories created by this batch (deepest path first)
         let mut dirs_to_clean: Vec<PathBuf> =
             batch.created_dirs.iter().map(PathBuf::from).collect();
-        dirs_to_clean.sort_by(|a, b| b.components().count().cmp(&a.components().count()));
+        dirs_to_clean.sort_by_key(|a| std::cmp::Reverse(a.components().count()));
 
         let mut cleaned_folders = 0usize;
         for dir in dirs_to_clean {

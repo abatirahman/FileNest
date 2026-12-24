@@ -24,46 +24,31 @@ pub enum RenameSource {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CaseMode {
+    #[default]
     Keep,
     Lower,
     Upper,
     Title,
 }
 
-impl Default for CaseMode {
-    fn default() -> Self {
-        Self::Keep
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpaceMode {
+    #[default]
     Keep,
     Underscore,
     Hyphen,
 }
 
-impl Default for SpaceMode {
-    fn default() -> Self {
-        Self::Keep
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NumberPlacement {
     Prefix,
+    #[default]
     Suffix,
-}
-
-impl Default for NumberPlacement {
-    fn default() -> Self {
-        Self::Suffix
-    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -814,7 +799,7 @@ pub fn preview_rename(req: &RenameRequest) -> Result<RenamePreview, String> {
     let mut next_seq_by_dir: HashMap<PathBuf, u32> = HashMap::new();
     let mut assigned_new_name_keys: HashSet<String> = HashSet::with_capacity(active_total);
 
-    for (file_path, is_active) in files.into_iter().zip(active_flags.into_iter()) {
+    for (file_path, is_active) in files.into_iter().zip(active_flags) {
         let orig_name = match file_path.file_name().and_then(|n| n.to_str()) {
             Some(n) => n.to_string(),
             None => continue,
