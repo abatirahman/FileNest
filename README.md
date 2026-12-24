@@ -6,6 +6,7 @@
 
 <p>
   <a href="https://github.com/abatirahman/FileNest/releases/latest"><img src="https://img.shields.io/github/v/release/abatirahman/FileNest?style=flat-square&color=3b82f6" alt="Latest Release" /></a>
+  <a href="https://github.com/abatirahman/FileNest/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/abatirahman/FileNest/ci.yml?branch=main&label=CI&style=flat-square" alt="CI Status" /></a>
   <a href="https://github.com/abatirahman/FileNest/releases/latest"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-1e293b?style=flat-square" alt="Platform" /></a>
   <a href="https://tauri.app/"><img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%20v2-f97316?style=flat-square" alt="Built with Rust & Tauri v2" /></a>
   <a href="#data-transparency--security-architecture"><img src="https://img.shields.io/badge/privacy-100%25%20Offline%20%7C%20Zero%20Telemetry-10b981?style=flat-square" alt="100% Offline" /></a>
@@ -15,6 +16,7 @@
   <a href="https://github.com/abatirahman/FileNest/releases/latest">Download Latest Release</a> ·
   <a href="#features">Features</a> ·
   <a href="#data-transparency--security-architecture">Data Transparency &amp; Security</a> ·
+  <a href="ARCHITECTURE.md">Architecture</a> ·
   <a href="#build-from-source">Build from Source</a> ·
   <a href="https://github.com/abatirahman/FileNest/issues">Report a Bug</a>
 </p>
