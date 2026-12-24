@@ -25,7 +25,6 @@
 
 <img width="2688" height="1512" alt="FileNest" src="https://github.com/user-attachments/assets/6c4d4ac1-a18e-4ce0-aa7d-49a0680b770d" />
 
-
 </div>
 
 ---
@@ -76,7 +75,7 @@ Lock sensitive documents, IDs, or project archives inside portable encrypted fol
 
 ## Data Transparency & Security Architecture
 
-FileNest is designed so you can **verify**, not just trust, how your data is handled.
+FileNest is designed so you can **verify**, not just trust, how your data is handled. Full technical diagrams and module flows are documented in [**ARCHITECTURE.md**](ARCHITECTURE.md).
 
 ### What FileNest NEVER Does
 - **No Network Calls:** FileNest does not connect to the internet, check external telemetry endpoints, or sync data to any server.
@@ -106,7 +105,7 @@ FileNest is designed so you can **verify**, not just trust, how your data is han
 
 ### Verifiable Builds & Automated Tests
 - Every release installer is compiled directly from public source via [GitHub Actions](.github/workflows/release.yml) with SHA-256 checksums published alongside each release asset.
-- Core Rust modules are backed by **22 automated unit tests** verifying ciphertext tampering/truncation detection, Argon2id password-gated deletion, `0700` temp cleanup, atomic cross-partition moves, 2-phase safe renaming, and persistent Undo.
+- Every push to `main` is verified by [CI](.github/workflows/ci.yml) (`tsc`, `vite build`, `cargo clippy --all-targets -- -D warnings`, and **22 automated Rust unit tests**).
 
 ---
 
@@ -143,8 +142,8 @@ npm run tauri dev
 # Run frontend typecheck + production build
 npm run build
 
-# Run Rust unit tests (22 tests)
-cd src-tauri && cargo test
+# Run Rust linter & unit tests (22 tests)
+cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
 ---
@@ -155,4 +154,4 @@ Found a bug, edge case, or have an idea to make FileNest better? Open an issue o
 
 ## License
 
-Released under the **MIT License**.
+Released under the [**MIT License**](LICENSE).
